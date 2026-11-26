@@ -180,7 +180,7 @@ function ImageAreaGuidance({ id }: { id: string }) {
                     <li>Focus on a redaction area and select it.</li>
                     <li>
                         Select more redaction areas if you want to
-                        redact more than one.
+                        remove more than one.
                     </li>
                     <li>Select the ‘Remove redactions’ button.</li>
                 </ol>
