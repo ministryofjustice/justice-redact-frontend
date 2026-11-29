@@ -1229,7 +1229,7 @@ main {
 }
 
 .jr-review-image-frame[data-can-draw="true"] {
-  cursor: none;
+  cursor: crosshair;
   touch-action: none;
   user-select: none;
 }
@@ -1352,8 +1352,8 @@ main {
 
 /* Focus/pressed, selected or deselected.
    Inner yellow, middle black, outer yellow. */
-.jr-image-area--interactive:not(:disabled):focus-visible,
-.jr-image-area--interactive:not(:disabled):active {
+.jr-image-area--interactive[aria-pressed]:not(:disabled):focus-visible,
+.jr-image-area--interactive[aria-pressed]:not(:disabled):active {
   z-index: 2;
   background: rgba(0, 0, 0, 0.5);
   border: 2px solid var(--jr-image-focus);
@@ -1367,21 +1367,54 @@ main {
   position: absolute;
   display: block;
 
-  // Centre the checkmark when space is limited, otherwise
-  // maintain a 2px gap from the bottom and right borders.
-  right: clamp(0px, calc((100% - 26px) / 2), 2px);
-  bottom: clamp(0px, calc((100% - 21px) / 2), 2px);
+  // The reference selected-state border is 4px.
+  // Focus and pressed states compensate for their thinner
+  // 2px border without moving the checkmark.
+  --jr-checkmark-border-offset: 0px;
+
+  right: calc(
+    var(--jr-checkmark-border-offset) +
+    clamp(
+      0px,
+      calc(
+        (100% - 26px - 2 * var(--jr-checkmark-border-offset)) / 2
+      ),
+      2px
+    )
+  );
+
+  bottom: calc(
+    var(--jr-checkmark-border-offset) +
+    clamp(
+      0px,
+      calc(
+        (100% - 21px - 2 * var(--jr-checkmark-border-offset)) / 2
+      ),
+      2px
+    )
+  );
 
   width: 26px;
   height: 21px;
 
-  // Existing redactions may become smaller when the image
-  // scales down. Allow the icon to shrink without changing
-  // the actual redaction geometry.
-  max-width: 100%;
-  max-height: 100%;
+  max-width: max(
+    0px,
+    calc(100% - 2 * var(--jr-checkmark-border-offset))
+  );
+
+  max-height: max(
+    0px,
+    calc(100% - 2 * var(--jr-checkmark-border-offset))
+  );
 
   pointer-events: none;
+}
+
+.jr-image-area--interactive:not(:disabled):focus-visible
+  .jr-image-area-checkmark,
+.jr-image-area--interactive:not(:disabled):active
+  .jr-image-area-checkmark {
+  --jr-checkmark-border-offset: 2px;
 }
 
 .jr-image-area-checkmark__path {
@@ -1417,6 +1450,39 @@ main {
   border: 2px solid var(--jr-image-orange);
   outline: 2px solid var(--jr-image-white);
   pointer-events: none;
+}
+
+/* Invalid draft geometry.
+   SVG permits genuine horizontal and vertical lines without
+   manufacturing a positive-width or positive-height rectangle. */
+.jr-image-area-draft--too-small {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  forced-color-adjust: none;
+}
+
+.jr-image-area-draft--too-small rect,
+.jr-image-area-draft--too-small line {
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: butt;
+}
+
+.jr-image-area-draft__outer {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 6px;
+  stroke-dasharray: 4px 8px;
+}
+
+.jr-image-area-draft__inner {
+  fill: #00000033;
+  stroke: #484949;
+  stroke-width: 2px;
 }
 
 /* Supplied 30px inline SVG crosshair. */
@@ -1568,6 +1634,21 @@ main {
   .jr-image-button-group .jr-image-remove-button {
     width: 100%;
   }
+}
+
+/* Standalone image overflow.
+
+   Scroll the existing outer wrapper rather than the
+   drawing surface, preserving a shared coordinate system
+   for the image, label and overlays.
+
+   Reserve a small gutter for focus outlines. */
+.jr-review-image-wrapper {
+  overflow-x: auto;
+  min-width: 0;
+  padding: 4px;
+  margin-inline: -4px;
+  box-sizing: border-box;
 }
 
 /* Table cells containing image editors.

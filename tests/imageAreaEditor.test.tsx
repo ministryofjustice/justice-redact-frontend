@@ -270,28 +270,338 @@ describe("Design-aligned image-area editor", () => {
         );
     });
 
-    it("uses the supplied SVG crosshair for mouse movement", () => {
+    it("does not render the SVG crosshair for mouse movement", () => {
         const { container } = render(<Harness />);
         const surface = prepareSurface(container);
+
+        const bounds = surface.getBoundingClientRect();
 
         fireEvent.pointerMove(surface, {
             pointerId: 1,
             pointerType: "mouse",
-            clientX: 100,
-            clientY: 80,
-            isPrimary: true,
+            clientX: bounds.left + 50,
+            clientY: bounds.top + 50,
         });
 
-        const crosshair = container.querySelector(
-            ".jr-image-area-crosshair",
-        ) as SVGElement;
+        expect(
+            container.querySelector(".jr-image-area-crosshair"),
+        ).toBeNull();
+    });
 
-        expect(crosshair).not.toBeNull();
-        expect(crosshair.getAttribute("width")).toBe("30");
-        expect(crosshair.getAttribute("height")).toBe("30");
 
-        expect(crosshair.style.left).toBe("25%");
-        expect(crosshair.style.top).toBe("40%");
+    it("renders an undersized draft during two-click drawing", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+        const bounds = surface.getBoundingClientRect();
+
+        const start = {
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+            button: 0,
+            clientX: bounds.left + 40,
+            clientY: bounds.top + 40,
+        };
+
+        fireEvent.pointerDown(surface, start);
+        fireEvent.pointerUp(surface, start);
+
+        fireEvent.pointerMove(surface, {
+            ...start,
+            clientX: bounds.left + 60,
+            clientY: bounds.top + 60,
+        });
+
+        expect(
+            container.querySelector(
+                ".jr-image-area-draft--too-small",
+            ),
+        ).not.toBeNull();
+
+        expect(
+            container.querySelector(".jr-image-area--draft"),
+        ).toBeNull();
+
+        expect(onAdd).not.toHaveBeenCalled();
+    });
+
+    it("changes an undersized draft to the valid orange state", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+        const bounds = surface.getBoundingClientRect();
+
+        const start = {
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+            button: 0,
+            clientX: bounds.left + 40,
+            clientY: bounds.top + 40,
+        };
+
+        fireEvent.pointerDown(surface, start);
+        fireEvent.pointerUp(surface, start);
+
+        fireEvent.pointerMove(surface, {
+            ...start,
+            clientX: bounds.left + 60,
+            clientY: bounds.top + 60,
+        });
+
+        expect(
+            container.querySelector(
+                ".jr-image-area-draft--too-small",
+            ),
+        ).not.toBeNull();
+
+        fireEvent.pointerMove(surface, {
+            ...start,
+            clientX: bounds.left + 100,
+            clientY: bounds.top + 100,
+        });
+
+        expect(
+            container.querySelector(
+                ".jr-image-area-draft--too-small",
+            ),
+        ).toBeNull();
+
+        expect(
+            container.querySelector(".jr-image-area--draft"),
+        ).not.toBeNull();
+
+        expect(onAdd).not.toHaveBeenCalled();
+    });
+
+    it("discards an undersized second click and starts a fresh area", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+        const bounds = surface.getBoundingClientRect();
+
+        function clickAt(x: number, y: number) {
+            const event = {
+                pointerId: 1,
+                pointerType: "mouse",
+                isPrimary: true,
+                button: 0,
+                clientX: bounds.left + x,
+                clientY: bounds.top + y,
+            };
+
+            fireEvent.pointerDown(surface, event);
+            fireEvent.pointerUp(surface, event);
+        }
+
+        clickAt(40, 40);
+        clickAt(60, 60);
+
+        expect(onAdd).not.toHaveBeenCalled();
+
+        expect(
+            container.querySelector(
+                ".jr-image-area-draft--too-small",
+            ),
+        ).toBeNull();
+
+        expect(
+            container.querySelector(".jr-image-area--draft"),
+        ).toBeNull();
+
+        expect(
+            container.querySelector(
+                ".jr-review-image-area-overlay",
+            )?.getAttribute("data-drawing"),
+        ).toBe("false");
+
+        // This must be a fresh first corner, rather than
+        // the opposite corner of the rejected rectangle.
+        clickAt(100, 80);
+
+        expect(onAdd).not.toHaveBeenCalled();
+
+        clickAt(160, 140);
+
+        expect(onAdd).toHaveBeenCalledTimes(1);
+    });
+
+    it("discards an undersized drag without saving a decision", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+        const bounds = surface.getBoundingClientRect();
+
+        const start = {
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+            button: 0,
+            clientX: bounds.left + 40,
+            clientY: bounds.top + 40,
+        };
+
+        const end = {
+            ...start,
+            clientX: bounds.left + 60,
+            clientY: bounds.top + 60,
+        };
+
+        fireEvent.pointerDown(surface, start);
+        fireEvent.pointerMove(surface, end);
+
+        expect(
+            container.querySelector(
+                ".jr-image-area-draft--too-small",
+            ),
+        ).not.toBeNull();
+
+        fireEvent.pointerUp(surface, end);
+
+        expect(onAdd).not.toHaveBeenCalled();
+
+        expect(
+            container.querySelector(
+                ".jr-image-area-draft--too-small",
+            ),
+        ).toBeNull();
+
+        expect(
+            container.querySelector(
+                ".jr-review-image-area-overlay",
+            )?.getAttribute("data-drawing"),
+        ).toBe("false");
+    });
+
+    it.each([
+        ["ArrowRight", "ArrowDown"],
+        ["ArrowDown", "ArrowRight"],
+        ["ArrowLeft", "ArrowUp"],
+        ["ArrowUp", "ArrowLeft"],
+    ])(
+        "renders a single-axis draft line after %s",
+        (firstDirection, secondDirection) => {
+            const onAdd = vi.fn();
+
+            const { container } = render(
+                <Harness onAdd={onAdd} />,
+            );
+
+            const surface = prepareSurface(container);
+
+            fireEvent.focus(surface);
+            fireEvent.keyDown(surface, { key: "Enter" });
+
+            fireEvent.keyDown(surface, {
+                key: firstDirection,
+            });
+
+            const draft = container.querySelector(
+                ".jr-image-area-draft--too-small",
+            );
+
+            expect(draft).not.toBeNull();
+
+            expect(
+                draft?.querySelector("line"),
+            ).not.toBeNull();
+
+            expect(
+                draft?.querySelector("rect"),
+            ).toBeNull();
+
+            expect(onAdd).not.toHaveBeenCalled();
+
+            fireEvent.keyDown(surface, {
+                key: secondDirection,
+            });
+
+            expect(
+                container.querySelector(
+                    ".jr-image-area-draft--too-small",
+                ),
+            ).toBeNull();
+
+            expect(
+                container.querySelector(
+                    ".jr-image-area--draft",
+                ),
+            ).not.toBeNull();
+
+            fireEvent.keyDown(surface, { key: "Enter" });
+
+            expect(onAdd).toHaveBeenCalledTimes(1);
+        },
+    );
+
+    it("never saves a horizontal or vertical line as a redaction", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        fireEvent.focus(surface);
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+        fireEvent.keyDown(surface, { key: "ArrowRight" });
+        fireEvent.keyDown(surface, { key: "Enter" });
+
+        expect(onAdd).not.toHaveBeenCalled();
+
+        expect(screen.getByRole("status").textContent).toBe(
+            "Choose an area at least 36 pixels wide and 32 pixels high.",
+        );
+    });
+
+    it("clears an undersized draft line when Escape is pressed", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        fireEvent.focus(surface);
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+        fireEvent.keyDown(surface, { key: "ArrowRight" });
+
+        expect(
+            container.querySelector(
+                ".jr-image-area-draft--too-small line",
+            ),
+        ).not.toBeNull();
+
+        fireEvent.keyDown(surface, { key: "Escape" });
+
+        expect(
+            container.querySelector(
+                ".jr-image-area-draft--too-small",
+            ),
+        ).toBeNull();
+
+        expect(onAdd).not.toHaveBeenCalled();
     });
 
     it("does not display the drawing crosshair for touch input", () => {
@@ -1076,7 +1386,21 @@ describe("Design-aligned image-area editor", () => {
             "calc(100% - 2px)",
         );
 
-        expect(imageContainer.style.width).toContain("2px");
+        expect(parseFloat(imageContainer.style.width))
+            .toBeCloseTo(
+                parseFloat(frame.style.width) + 2,
+                8,
+            );
+
+        expect(parseFloat(imageContainer.style.minWidth))
+            .toBeCloseTo(
+                parseFloat(frame.style.minWidth) + 2,
+                8,
+            );
+
+        expect(overlay.style.minWidth).toBe(
+            frame.style.minWidth,
+        );
     });
 
     it("preserves image redactions without editing controls in read-only mode", () => {
@@ -1217,5 +1541,91 @@ describe("Design-aligned image-area editor", () => {
             "Redaction area 1 created.",
         );
     });
+
+
+    it.each([
+        [800, 400, 800, 520],
+        [400, 800, 400, 260],
+        [500, 500, 500, 260],
+        [100, 200, 130, 130],
+        [200, 100, 260, 260],
+        [800, 100, 940, 940],
+        [2000, 1000, 940, 520],
+    ])(
+        "keeps the image and overlays aligned for a %spx by %spx image",
+        (
+            width,
+            height,
+            preferredWidth,
+            minimumWidth,
+        ) => {
+            const { container } = render(
+                <ImageRedactionFrame
+                    image={{
+                        ...image,
+                        bbox: {
+                            x0: 0,
+                            y0: 0,
+                            x1: width * 72 / 96,
+                            y1: height * 72 / 96,
+                        },
+                    }}
+                    pageNumber={1}
+                    isPreviewMode={false}
+                    isManuallyRedacted={false}
+                    onToggle={vi.fn()}
+                    onAddArea={vi.fn()}
+                />,
+            );
+
+            const frame = prepareSurface(container);
+
+            const imageContainer = container.querySelector(
+                ".jr-review-image-and-label",
+            ) as HTMLElement;
+
+            const overlay = container.querySelector(
+                ".jr-review-image-area-overlay",
+            ) as HTMLElement;
+
+            const draftOverlay = container.querySelector(
+                ".jr-image-area-draft-overlay",
+            ) as HTMLElement;
+
+            expect(draftOverlay).not.toBeNull();
+
+            expect(parseFloat(frame.style.width))
+                .toBeCloseTo(preferredWidth, 8);
+
+            expect(parseFloat(frame.style.minWidth))
+                .toBeCloseTo(minimumWidth, 8);
+
+            expect(parseFloat(imageContainer.style.width))
+                .toBeCloseTo(preferredWidth + 2, 8);
+
+            expect(parseFloat(imageContainer.style.minWidth))
+                .toBeCloseTo(minimumWidth + 2, 8);
+
+            expect(frame.style.maxWidth).toBe("100%");
+
+            for (const layer of [overlay, draftOverlay]) {
+                expect(layer.style.width).toBe(
+                    frame.style.width,
+                );
+
+                expect(layer.style.minWidth).toBe(
+                    frame.style.minWidth,
+                );
+
+                expect(layer.style.aspectRatio).toBe(
+                    frame.style.aspectRatio,
+                );
+
+                expect(layer.style.maxWidth).toBe(
+                    "calc(100% - 2px)",
+                );
+            }
+        },
+    );
 
 });

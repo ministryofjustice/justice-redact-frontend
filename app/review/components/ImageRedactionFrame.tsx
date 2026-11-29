@@ -19,7 +19,7 @@ import type {
 
 import {
     clamp01,
-    MAX_IMAGE_WIDTH_PX,
+    imageDisplayWidths,
     MIN_IMAGE_AREA_WIDTH_PX,
     MIN_IMAGE_AREA_HEIGHT_PX,
     normalizedImageArea,
@@ -28,7 +28,6 @@ import {
 import type { ImagePoint } from "../imageAreaGeometry";
 
 const PDF_TO_CSS_SCALE = 96 / 72;
-const MIN_IMAGE_DISPLAY_SIZE_PX = 260;
 const DRAG_THRESHOLD_PX = 4;
 
 
@@ -60,6 +59,11 @@ type PointerGesture = {
     clientX: number;
     clientY: number;
     areaId?: string;
+};
+
+type ImageAreaDraft = {
+    rect: ImageAreaRect;
+    tooSmall: boolean;
 };
 
 const CENTRE: ImagePoint = { x: 0.5, y: 0.5 };
@@ -136,6 +140,51 @@ function Crosshair({ point }: { point: ImagePoint }) {
             <circle cx="15" cy="15" r="1.5" />
             <rect x="14" y="18.5" width="2" height="11" />
             <rect x="18.5" y="14" width="11" height="2" />
+        </svg>
+    );
+}
+
+function UndersizedDraft({
+    rect,
+}: {
+    rect: ImageAreaRect;
+}) {
+    const width = rect.x1 - rect.x0;
+    const height = rect.y1 - rect.y0;
+
+    const shape = width === 0 || height === 0
+        ? (
+            <line
+                x1={rect.x0}
+                y1={rect.y0}
+                x2={rect.x1}
+                y2={rect.y1}
+            />
+        )
+        : (
+            <rect
+                x={rect.x0}
+                y={rect.y0}
+                width={width}
+                height={height}
+            />
+        );
+
+    return (
+        <svg
+            className="jr-image-area-draft--too-small"
+            viewBox="0 0 1 1"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            focusable="false"
+        >
+            <g className="jr-image-area-draft__outer">
+                {shape}
+            </g>
+
+            <g className="jr-image-area-draft__inner">
+                {shape}
+            </g>
         </svg>
     );
 }
@@ -229,12 +278,9 @@ export default function ImageRedactionFrame({
     const pendingFocusRef = useRef<"image" | "remove" | null>(null);
 
     const [anchor, setAnchor] = useState<ImagePoint | null>(null);
-    const [draft, setDraft] = useState<ImageAreaRect | null>(null);
+    const [draft, setDraft] = useState<ImageAreaDraft | null>(null);
     const [cursor, setCursor] = useState<ImagePoint>(CENTRE);
     const [keyboardActive, setKeyboardActive] = useState(false);
-    const [pointerPosition, setPointerPosition] =
-        useState<ImagePoint | null>(null);
-
     const pointerFocusRef = useRef(false);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [announcement, setAnnouncement] = useState({
@@ -305,25 +351,18 @@ export default function ImageRedactionFrame({
         ? `Image ${resolvedImageNumber}`
         : `Image on page ${pageNumber}`;
 
-    const closestDimensionBelowMinimum = Math.max(
-        dimensions.width < MIN_IMAGE_DISPLAY_SIZE_PX
-            ? dimensions.width
-            : 0,
-        dimensions.height < MIN_IMAGE_DISPLAY_SIZE_PX
-            ? dimensions.height
-            : 0,
+    const {
+        preferredWidth,
+        minimumWidth,
+    } = imageDisplayWidths(
+        dimensions.width,
+        dimensions.height,
+        dimensions.valid,
     );
 
-    const displayScale =
-        dimensions.valid && closestDimensionBelowMinimum > 0
-            ? MIN_IMAGE_DISPLAY_SIZE_PX / closestDimensionBelowMinimum
-            : 1;
-
     const frameStyle: CSSProperties = {
-        width: `${Math.min(
-            dimensions.width * displayScale,
-            MAX_IMAGE_WIDTH_PX,
-        )}px`,
+        width: `${preferredWidth}px`,
+        minWidth: `${minimumWidth}px`,
         maxWidth: "100%",
         aspectRatio: `${dimensions.width} / ${dimensions.height}`,
     };
@@ -331,6 +370,12 @@ export default function ImageRedactionFrame({
     const overlayStyle: CSSProperties = {
         ...frameStyle,
         maxWidth: "calc(100% - 2px)",
+    };
+
+    const imageContainerStyle: CSSProperties = {
+        width: `${preferredWidth + 2}px`,
+        minWidth: `${minimumWidth + 2}px`,
+        maxWidth: "100%",
     };
 
     function announce(text: string) {
@@ -346,7 +391,6 @@ export default function ImageRedactionFrame({
             setAnchor(null);
             setDraft(null);
             setKeyboardActive(false);
-            setPointerPosition(null);
         }
     }, [canDraw]);
 
@@ -383,6 +427,65 @@ export default function ImageRedactionFrame({
         }
     }, [editable, isManuallyRedacted, areas]);
 
+    // Revalidate an unfinished draft whenever the rendered
+    // image dimensions change. Preserve normalized geometry.
+    useEffect(() => {
+        const surface = imageSurfaceRef.current;
+
+        if (
+            !canDraw ||
+            !surface ||
+            typeof ResizeObserver === "undefined"
+        ) {
+            return;
+        }
+
+        const observer = new ResizeObserver(() => {
+            const bounds = surface.getBoundingClientRect();
+
+            setDraft(previous => {
+                if (!previous) {
+                    return previous;
+                }
+
+                const { rect } = previous;
+
+                const tooSmall = normalizedImageArea(
+                    { x: rect.x0, y: rect.y0 },
+                    { x: rect.x1, y: rect.y1 },
+                    bounds.width,
+                    bounds.height,
+                ) === null;
+
+                return tooSmall === previous.tooSmall
+                    ? previous
+                    : { ...previous, tooSmall };
+            });
+        });
+
+        observer.observe(surface);
+
+        return () => observer.disconnect();
+    }, [canDraw]);
+
+    // Keep the keyboard crosshair visible when navigating
+    // into horizontally overflowing image content.
+    useEffect(() => {
+        if (!canDraw || !keyboardActive) {
+            return;
+        }
+
+        const crosshair = imageSurfaceRef.current
+            ?.closest(".jr-review-image-panel")
+            ?.querySelector(".jr-image-area-crosshair");
+
+        crosshair?.scrollIntoView?.({
+            block: "nearest",
+            inline: "nearest",
+            behavior: "instant",
+        });
+    }, [canDraw, keyboardActive, cursor.x, cursor.y]);
+
     function imageBounds() {
         const bounds =
             imageSurfaceRef.current?.getBoundingClientRect();
@@ -412,7 +515,39 @@ export default function ImageRedactionFrame({
     }
 
     function updateDraft(start: ImagePoint, end: ImagePoint) {
-        setDraft(normalizedImageArea(start, end, 1, 1, 0));
+        const bounds = imageBounds();
+
+        if (
+            !bounds ||
+            ![start.x, start.y, end.x, end.y].every(Number.isFinite)
+        ) {
+            setDraft(null);
+            return;
+        }
+
+        const rect: ImageAreaRect = {
+            x0: clamp01(Math.min(start.x, end.x)),
+            y0: clamp01(Math.min(start.y, end.y)),
+            x1: clamp01(Math.max(start.x, end.x)),
+            y1: clamp01(Math.max(start.y, end.y)),
+        };
+
+        if (rect.x0 === rect.x1 && rect.y0 === rect.y1) {
+            setDraft(null);
+            return;
+        }
+
+        const validArea = normalizedImageArea(
+            start,
+            end,
+            bounds.width,
+            bounds.height,
+        );
+
+        setDraft({
+            rect,
+            tooSmall: validArea === null,
+        });
     }
 
     function cancelDrawing() {
@@ -511,11 +646,6 @@ export default function ImageRedactionFrame({
 
         setKeyboardActive(false);
 
-        setPointerPosition(
-            event.pointerType === "touch" || areaId
-                ? null
-                : point,
-        );
 
         pointerRef.current = {
             pointerId: event.pointerId,
@@ -545,26 +675,9 @@ export default function ImageRedactionFrame({
             return;
         }
 
-        const isOverArea = event.currentTarget.classList.contains(
-            "jr-image-area--interactive",
-        );
-
-        const isDragging = Boolean(
-            gesture &&
-            Math.hypot(
-                event.clientX - gesture.clientX,
-                event.clientY - gesture.clientY,
-            ) >= DRAG_THRESHOLD_PX
-        );
 
         setKeyboardActive(false);
 
-        setPointerPosition(
-            event.pointerType !== "touch" &&
-                (!isOverArea || anchor || isDragging)
-                ? point
-                : null,
-        );
 
         if (anchor) {
             updateDraft(anchor, point);
@@ -610,7 +723,10 @@ export default function ImageRedactionFrame({
         );
 
         if (anchor && canDraw) {
-            completeArea(anchor, point);
+            if (!completeArea(anchor, point)) {
+                cancelDrawing();
+            }
+
             return;
         }
 
@@ -619,7 +735,7 @@ export default function ImageRedactionFrame({
             canDraw
         ) {
             if (!completeArea(gesture.start, point)) {
-                setDraft(null);
+                cancelDrawing();
             }
             return;
         }
@@ -647,7 +763,6 @@ export default function ImageRedactionFrame({
 
         if (event.key === "Escape") {
             event.preventDefault();
-            setPointerPosition(null);
             cancelDrawing();
             announce("Area drawing cancelled.");
             return;
@@ -655,7 +770,6 @@ export default function ImageRedactionFrame({
 
         if (event.key === "Enter" && !event.repeat) {
             event.preventDefault();
-            setPointerPosition(null);
             setKeyboardActive(true);
 
             if (!anchor) {
@@ -714,7 +828,6 @@ export default function ImageRedactionFrame({
         };
 
         setCursor(next);
-        setPointerPosition(null);
         setKeyboardActive(true);
 
         if (anchor) {
@@ -854,12 +967,10 @@ export default function ImageRedactionFrame({
                                 area.areaId,
                             )}
                             onPointerEnter={movePointer}
-                            onPointerLeave={() => setPointerPosition(null)}
                             onPointerMove={movePointer}
                             onPointerUp={finishPointer}
                             onPointerCancel={() => {
                                 cancelDrawing();
-                                setPointerPosition(null);
                             }}
                             onLostPointerCapture={event => {
                                 if (
@@ -867,7 +978,6 @@ export default function ImageRedactionFrame({
                                     event.pointerId
                                 ) {
                                     cancelDrawing();
-                                    setPointerPosition(null);
                                 }
                             }}
                             onClick={event => {
@@ -893,17 +1003,18 @@ export default function ImageRedactionFrame({
             style={overlayStyle}
         >
             {draft && (
-                <div
-                    className="jr-image-area jr-image-area--draft"
-                    style={rectangleStyle(draft)}
-                />
-            )}
-            {keyboardActive ? (
-                <Crosshair point={cursor} />
-            ) : (
-                pointerPosition && (
-                    <Crosshair point={pointerPosition} />
+                draft.tooSmall ? (
+                    <UndersizedDraft rect={draft.rect} />
+                ) : (
+                    <div
+                        className="jr-image-area jr-image-area--draft"
+                        style={rectangleStyle(draft.rect)}
+                    />
                 )
+            )}
+
+            {keyboardActive && (
+                <Crosshair point={cursor} />
             )}
         </div>
     );
@@ -920,9 +1031,7 @@ export default function ImageRedactionFrame({
         >
             <div
                 className="jr-review-image-and-label"
-                style={{
-                    width: `calc(${frameStyle.width} + 2px)`,
-                }}
+                style={imageContainerStyle}
             >
                 <div
                     ref={imageSurfaceRef}
@@ -951,7 +1060,6 @@ export default function ImageRedactionFrame({
                             return;
                         }
 
-                        setPointerPosition(null);
                         setCursor(CENTRE);
                         setKeyboardActive(true);
                         cancelDrawing();
@@ -968,20 +1076,17 @@ export default function ImageRedactionFrame({
                     }}
                     onKeyDown={handleImageKeyboard}
                     onPointerEnter={movePointer}
-                    onPointerLeave={() => setPointerPosition(null)}
                     onPointerDown={event => startPointer(event)}
                     onPointerMove={movePointer}
                     onPointerUp={finishPointer}
                     onPointerCancel={() => {
                         cancelDrawing();
-                        setPointerPosition(null);
                     }}
                     onLostPointerCapture={event => {
                         if (
                             pointerRef.current?.pointerId === event.pointerId
                         ) {
                             cancelDrawing();
-                            setPointerPosition(null);
                         }
                     }}
                 >

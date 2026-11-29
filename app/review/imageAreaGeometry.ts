@@ -8,6 +8,82 @@ export type ImagePoint = {
 export const MIN_IMAGE_AREA_WIDTH_PX = 36;
 export const MIN_IMAGE_AREA_HEIGHT_PX = 32;
 export const MAX_IMAGE_WIDTH_PX = 940;
+export const MIN_IMAGE_DISPLAY_SIZE_PX = 260;
+
+/**
+ * Calculate preferred and minimum responsive image widths
+ * without changing the original aspect ratio.
+ *
+ * Preserve the existing enlargement algorithm and prevent
+ * further shrinking at the agreed display-size threshold.
+ */
+export function imageDisplayWidths(
+    width: number,
+    height: number,
+    valid = true,
+): {
+    preferredWidth: number;
+    minimumWidth: number;
+} {
+    if (
+        !Number.isFinite(width) ||
+        !Number.isFinite(height) ||
+        width <= 0 ||
+        height <= 0
+    ) {
+        return {
+            preferredWidth: 200,
+            minimumWidth: 200,
+        };
+    }
+
+    // Preserve fallback dimensions for missing PDF geometry.
+    if (!valid) {
+        const preferredWidth = Math.min(
+            width,
+            MAX_IMAGE_WIDTH_PX,
+        );
+
+        return {
+            preferredWidth,
+            minimumWidth: preferredWidth,
+        };
+    }
+
+    const closestDimensionBelowMinimum = Math.max(
+        width < MIN_IMAGE_DISPLAY_SIZE_PX ? width : 0,
+        height < MIN_IMAGE_DISPLAY_SIZE_PX ? height : 0,
+    );
+
+    const displayScale =
+        closestDimensionBelowMinimum > 0
+            ? MIN_IMAGE_DISPLAY_SIZE_PX /
+                closestDimensionBelowMinimum
+            : 1;
+
+    const preferredWidth = Math.min(
+        width * displayScale,
+        MAX_IMAGE_WIDTH_PX,
+    );
+
+    // Stop responsive shrinking when the first relevant
+    // dimension reaches the minimum display-size threshold.
+    //
+    // Preserve existing handling of small images and
+    // exceptionally wide images subject to the width cap.
+    const minimumWidth = Math.min(
+        preferredWidth,
+        Math.max(
+            MIN_IMAGE_DISPLAY_SIZE_PX,
+            MIN_IMAGE_DISPLAY_SIZE_PX * width / height,
+        ),
+    );
+
+    return {
+        preferredWidth,
+        minimumWidth,
+    };
+}
 
 export function clamp01(value: number): number {
     return Math.max(0, Math.min(1, value));
