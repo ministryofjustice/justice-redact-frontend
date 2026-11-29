@@ -251,6 +251,7 @@ describe("Table image rendering completeness", () => {
                 {
                     id: "area-1",
                     areaId: "area-1",
+                    areaNumber: 1,
                     documentId: "document-1",
                     kind: "image_area",
                     pageNumber: 1,

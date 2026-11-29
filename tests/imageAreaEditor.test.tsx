@@ -20,6 +20,15 @@ import {
 
 import ImageRedactionFrame from "../app/review/components/ImageRedactionFrame";
 
+import {
+    addNumberedImageArea,
+    imageAreaCounterKey,
+} from "../app/review/imageAreaNumbering";
+
+import type {
+    NumberedReviewState,
+} from "../app/review/imageAreaNumbering";
+
 import type {
     ImageAreaRect,
     ManualImageAreaDecision,
@@ -48,6 +57,7 @@ const firstArea: ManualImageAreaDecision = {
     pageNumber: 1,
     imageId: "image-1",
     areaId: "area-1",
+    areaNumber: 1,
     rect: {
         x0: 0.1,
         y0: 0.2,
@@ -60,6 +70,7 @@ const secondArea: ManualImageAreaDecision = {
     ...firstArea,
     id: "area-2",
     areaId: "area-2",
+    areaNumber: 2,
     rect: {
         x0: 0.3,
         y0: 0.4,
@@ -94,6 +105,7 @@ function prepareSurface(container: HTMLElement) {
 
 function Harness({
     initialAreas = [],
+    initialCounter = 0,
     initialWhole = false,
     preview = false,
     redact = true,
@@ -101,6 +113,7 @@ function Harness({
     onRemove = vi.fn(),
 }: {
     initialAreas?: ManualImageAreaDecision[];
+    initialCounter?: number;
     initialWhole?: boolean;
     preview?: boolean;
     redact?: boolean;
@@ -115,9 +128,25 @@ function Harness({
         areaId: string,
     ) => void;
 }) {
-    const [areas, setAreas] = useState(initialAreas);
+    const lastAllocated = initialAreas.reduce(
+        (maximum, area) => Math.max(maximum, area.areaNumber),
+        initialCounter,
+    );
+
+    const [state, setState] = useState<NumberedReviewState>({
+        manualSelections: initialAreas,
+        imageAreaCounters: lastAllocated > 0
+            ? { [imageAreaCounterKey(1, image.imageId)]: lastAllocated }
+            : {},
+    });
+
+    const areas = state.manualSelections.filter(
+        (decision): decision is ManualImageAreaDecision =>
+            decision.kind === "image_area",
+    );
+
     const [whole, setWhole] = useState(initialWhole);
-    const nextId = useRef(initialAreas.length + 1);
+    const nextId = useRef(lastAllocated + 1);
 
     return (
         <ImageRedactionFrame
@@ -134,25 +163,29 @@ function Harness({
 
                 const id = `area-${nextId.current++}`;
 
-                setAreas(previous => [
-                    ...previous,
-                    {
-                        id,
+                setState(previous =>
+                    addNumberedImageArea(previous, {
                         areaId: id,
                         documentId: "document-1",
-                        kind: "image_area",
                         pageNumber,
                         imageId,
                         rect,
-                    },
-                ]);
+                    }),
+                );
+
+                return id;
             }}
             onRemoveArea={(pageNumber, imageId, areaId) => {
                 onRemove(pageNumber, imageId, areaId);
 
-                setAreas(previous =>
-                    previous.filter(area => area.areaId !== areaId),
-                );
+                setState(previous => ({
+                    ...previous,
+                    manualSelections: previous.manualSelections.filter(
+                        area =>
+                            area.kind !== "image_area" ||
+                            area.areaId !== areaId,
+                    ),
+                }));
             }}
         />
     );
@@ -1004,7 +1037,7 @@ describe("Design-aligned image-area editor", () => {
         expect(wholeButton().disabled).toBe(true);
     });
 
-    it("renumbers surviving areas after an older area is removed", () => {
+    it("preserves surviving area numbers after an older area is removed", () => {
         const onRemove = vi.fn();
 
         const { container } = render(
@@ -1027,17 +1060,20 @@ describe("Design-aligned image-area editor", () => {
             "area-1",
         );
 
-        expect(areaButton(1)).toBe(originalSecondArea);
+        expect(areaButton(2)).toBe(originalSecondArea);
 
         expect(
             screen.queryByRole("button", {
-                name: "Redaction area 2",
+                name: "Redaction area 1",
             }),
         ).toBeNull();
 
-        // The surviving area has a new display number,
-        // but removal still uses its original stable identifier.
-        fireEvent.click(areaButton(1));
+        fireEvent.click(areaButton(2));
+
+        expect(screen.getByRole("status").textContent).toBe(
+            "Redaction area 2 selected.",
+        );
+
         fireEvent.click(removeButton());
 
         expect(onRemove).toHaveBeenLastCalledWith(
@@ -1045,9 +1081,13 @@ describe("Design-aligned image-area editor", () => {
             "image-1",
             "area-2",
         );
+
+        expect(screen.getByRole("status").textContent).toBe(
+            "Redaction area 2 removed.",
+        );
     });
 
-    it("assigns the next sequential label after removing an area", () => {
+    it("assigns the next permanent number after removing an older area", () => {
         const { container } = render(
             <Harness initialAreas={[firstArea, secondArea]} />,
         );
@@ -1060,21 +1100,21 @@ describe("Design-aligned image-area editor", () => {
         pointerClick(surface, 20, 20);
         pointerClick(surface, 80, 80);
 
-        expect(areaButton(1)).toBeTruthy();
         expect(areaButton(2)).toBeTruthy();
+        expect(areaButton(3)).toBeTruthy();
 
         expect(
             screen.queryByRole("button", {
-                name: "Redaction area 3",
+                name: "Redaction area 1",
             }),
         ).toBeNull();
 
         expect(screen.getByRole("status").textContent).toBe(
-            "Redaction area 2 created.",
+            "Redaction area 3 created.",
         );
     });
 
-    it("restarts area labels at one after all areas are removed", () => {
+    it("continues numbering after all areas are removed", () => {
         const { container } = render(
             <Harness initialAreas={[firstArea, secondArea]} />,
         );
@@ -1094,10 +1134,82 @@ describe("Design-aligned image-area editor", () => {
         pointerClick(surface, 20, 20);
         pointerClick(surface, 80, 80);
 
-        expect(areaButton(1)).toBeTruthy();
+        expect(areaButton(3)).toBeTruthy();
 
         expect(screen.getByRole("status").textContent).toBe(
-            "Redaction area 1 created.",
+            "Redaction area 3 created.",
+        );
+    });
+
+
+    it("does not reuse the highest deleted area number", () => {
+        const { container } = render(
+            <Harness initialAreas={[firstArea, secondArea]} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        fireEvent.click(areaButton(2));
+        fireEvent.click(removeButton());
+
+        pointerClick(surface, 20, 20);
+        pointerClick(surface, 80, 80);
+
+        expect(areaButton(1)).toBeTruthy();
+        expect(areaButton(3)).toBeTruthy();
+
+        expect(
+            screen.queryByRole("button", {
+                name: "Redaction area 2",
+            }),
+        ).toBeNull();
+
+        expect(screen.getByRole("status").textContent).toBe(
+            "Redaction area 3 created.",
+        );
+    });
+
+    it("continues numbering from a restored counter with no active areas", () => {
+        const { container } = render(
+            <Harness initialCounter={7} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        pointerClick(surface, 20, 20);
+        pointerClick(surface, 80, 80);
+
+        expect(areaButton(8)).toBeTruthy();
+
+        expect(screen.getByRole("status").textContent).toBe(
+            "Redaction area 8 created.",
+        );
+    });
+
+    it("does not consume an area number for an invalid drawing", () => {
+        const { container } = render(
+            <Harness initialCounter={7} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        // Rejected 20x20px draft.
+        pointerClick(surface, 20, 20);
+        pointerClick(surface, 40, 40);
+
+        expect(
+            container.querySelectorAll(
+                ".jr-image-area--interactive",
+            ),
+        ).toHaveLength(0);
+
+        pointerClick(surface, 60, 40);
+        pointerClick(surface, 120, 100);
+
+        expect(areaButton(8)).toBeTruthy();
+
+        expect(screen.getByRole("status").textContent).toBe(
+            "Redaction area 8 created.",
         );
     });
 

@@ -33,7 +33,7 @@ type PageContentProps = {
         pageNumber: number,
         imageId: string,
         rect: ImageAreaRect,
-    ) => void;
+    ) => string | void;
     onRemoveImageArea?: (
         pageNumber: number,
         imageId: string,

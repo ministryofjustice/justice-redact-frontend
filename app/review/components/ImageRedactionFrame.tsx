@@ -44,7 +44,7 @@ type ImageRedactionFrameProps = {
         pageNumber: number,
         imageId: string,
         rect: ImageAreaRect,
-    ) => void;
+    ) => string | void;
     onRemoveArea?: (
         pageNumber: number,
         imageId: string,
@@ -275,6 +275,7 @@ export default function ImageRedactionFrame({
     const imageSurfaceRef = useRef<HTMLDivElement>(null);
     const removeButtonRef = useRef<HTMLButtonElement>(null);
     const pointerRef = useRef<PointerGesture | null>(null);
+    const pendingCreatedAreaIdRef = useRef<string | null>(null);
     const pendingFocusRef = useRef<"image" | "remove" | null>(null);
 
     const [anchor, setAnchor] = useState<ImagePoint | null>(null);
@@ -396,6 +397,7 @@ export default function ImageRedactionFrame({
 
     useEffect(() => {
         if (!editable) {
+            pendingCreatedAreaIdRef.current = null;
             setSelectedIds([]);
             setAnnouncement(previous => ({
                 text: "",
@@ -485,6 +487,31 @@ export default function ImageRedactionFrame({
             behavior: "instant",
         });
     }, [canDraw, keyboardActive, cursor.x, cursor.y]);
+
+    // Announce the number actually allocated by the
+    // review state instead of predicting it from array length.
+    useEffect(() => {
+        const areaId = pendingCreatedAreaIdRef.current;
+
+        if (!areaId) {
+            return;
+        }
+
+        const created = areas.find(
+            area => area.areaId === areaId,
+        );
+
+        if (!created) {
+            return;
+        }
+
+        pendingCreatedAreaIdRef.current = null;
+
+        setAnnouncement(previous => ({
+            text: `Redaction area ${created.areaNumber} created.`,
+            revision: previous.revision + 1,
+        }));
+    }, [areas]);
 
     function imageBounds() {
         const bounds =
@@ -577,12 +604,18 @@ export default function ImageRedactionFrame({
             return false;
         }
 
-        onAddArea(pageNumber, image.imageId, rect);
+        const createdAreaId = onAddArea(
+            pageNumber,
+            image.imageId,
+            rect,
+        );
+
+        pendingCreatedAreaIdRef.current =
+            typeof createdAreaId === "string"
+                ? createdAreaId
+                : null;
 
         cancelDrawing();
-
-        // Display numbering follows the current area order.
-        announce(`Redaction area ${areas.length + 1} created.`);
         return true;
     }
 
@@ -591,9 +624,11 @@ export default function ImageRedactionFrame({
             return;
         }
 
-        const index = areas.findIndex(area => area.areaId === areaId);
+        const area = areas.find(
+            candidate => candidate.areaId === areaId,
+        );
 
-        if (index < 0) {
+        if (!area) {
             return;
         }
 
@@ -606,7 +641,7 @@ export default function ImageRedactionFrame({
         );
 
         announce(
-            `Redaction area ${index + 1} ${selected ? "deselected" : "selected"}.`,
+            `Redaction area ${area.areaNumber} ${selected ? "deselected" : "selected"}.`,
         );
     }
 
@@ -881,11 +916,9 @@ export default function ImageRedactionFrame({
             onToggle(pageNumber, image.imageId);
             announce(`${label} redaction removed.`);
         } else {
-            const numbers = selectedAreas.map(
-                area => areas.findIndex(
-                    candidate => candidate.areaId === area.areaId,
-                ) + 1,
-            );
+            const numbers = selectedAreas
+                .map(area => area.areaNumber)
+                .sort((left, right) => left - right);
 
             selectedAreas.forEach(area => {
                 onRemoveArea?.(
@@ -932,9 +965,9 @@ export default function ImageRedactionFrame({
                     }}
                 />
             ) : (
-                areas.map((area, index) => {
+                areas.map(area => {
                     const selected = selectedIds.includes(area.areaId);
-                    const areaLabel = `Redaction area ${index + 1}`;
+                    const areaLabel = `Redaction area ${area.areaNumber}`;
 
                     if (isPreviewMode || !showButton) {
                         return (

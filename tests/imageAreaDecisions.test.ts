@@ -14,6 +14,7 @@ const firstArea: ManualImageAreaDecision = {
     pageNumber: 12,
     imageId: "page-12_img_0001",
     areaId: "area-1",
+    areaNumber: 1,
     rect: {
         x0: 0.1,
         y0: 0.2,
@@ -36,6 +37,7 @@ describe("image-area decisions", () => {
                 pageNumber: 12,
                 imageId: "page-12_img_0001",
                 areaId: "area-1",
+                areaNumber: 1,
                 rect: firstArea.rect,
                 action: "redact",
                 source: "manual",
@@ -68,6 +70,7 @@ describe("image-area decisions", () => {
             ...firstArea,
             id: "area-2",
             areaId: "area-2",
+            areaNumber: 2,
             rect: {
                 x0: 0.3,
                 y0: 0.4,

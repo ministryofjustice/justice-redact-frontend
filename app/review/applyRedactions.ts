@@ -1,9 +1,14 @@
-import type { ManualDecision, PageStatus } from "./types";
+import type {
+    ImageAreaCounters,
+    ManualDecision,
+    PageStatus,
+} from "./types";
 
 export function buildApplyRedactionsRequest(
     documentId: string,
     manualSelections: ManualDecision[],
-    pageStatuses: Record<number, PageStatus>
+    pageStatuses: Record<number, PageStatus>,
+    imageAreaCounters?: ImageAreaCounters,
 ) {
     const pageDecisions = Object.entries(pageStatuses).map(
         ([pageNumber, status]) => ({
@@ -16,6 +21,10 @@ export function buildApplyRedactionsRequest(
 
     return {
         documentId,
+        ...(imageAreaCounters &&
+            Object.keys(imageAreaCounters).length > 0
+            ? { imageAreaCounters: { ...imageAreaCounters } }
+            : {}),
         decisions: [
             ...manualSelections.map((selection) => {
                 if (selection.kind === "text") {
@@ -57,6 +66,7 @@ export function buildApplyRedactionsRequest(
                         pageNumber: selection.pageNumber,
                         imageId: selection.imageId,
                         areaId: selection.areaId,
+                        areaNumber: selection.areaNumber,
                         rect: { ...selection.rect },
                         action: "redact",
                         source: "manual",

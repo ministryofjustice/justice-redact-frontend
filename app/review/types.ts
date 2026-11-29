@@ -143,6 +143,12 @@ export type ImageAreaRect = {
     y1: number;
 };
 
+/**
+ * Highest allocated area number per page/image combination.
+ * Keys use the format `${pageNumber}:${imageId}`.
+ */
+export type ImageAreaCounters = Record<string, number>;
+
 export type ManualImageAreaDecision = {
     id: string;
     documentId: string;
@@ -150,6 +156,7 @@ export type ManualImageAreaDecision = {
     pageNumber: number;
     imageId: string;
     areaId: string;
+    areaNumber: number;
     rect: ImageAreaRect;
 };
 
@@ -191,6 +198,7 @@ export type PersistedImageAreaRedactionDecision = {
     pageNumber: number;
     imageId: string;
     areaId: string;
+    areaNumber?: number;
     rect: ImageAreaRect;
     action: "redact";
     source: "manual";
@@ -214,6 +222,7 @@ export type RedactionDecisionSet = {
     documentId: string;
     revision: number;
     decisions: PersistedRedactionDecision[];
+    imageAreaCounters?: ImageAreaCounters;
     updatedAt: string | null;
 };
 

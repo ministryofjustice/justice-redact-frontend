@@ -126,6 +126,7 @@ function ReviewDocument({
   const {
     manualSelections,
     setManualSelections,
+    addImageAreaDecision,
     pageStatuses,
     setPageStatuses,
     hasLoadedPersistedDecisions,
@@ -556,32 +557,15 @@ function ReviewDocument({
 
     const areaId = crypto.randomUUID();
 
-    setManualSelections(previous => {
-      const hasWholeImageRedaction = previous.some(
-        selection =>
-          selection.documentId === documentId &&
-          selection.kind === "image" &&
-          selection.pageNumber === pageNumber &&
-          selection.imageId === imageId
-      );
-
-      if (hasWholeImageRedaction) {
-        return previous;
-      }
-
-      return [
-        ...previous,
-        {
-          id: areaId,
-          documentId,
-          kind: "image_area",
-          pageNumber,
-          imageId,
-          areaId,
-          rect: { ...rect },
-        },
-      ];
+    addImageAreaDecision({
+      documentId,
+      pageNumber,
+      imageId,
+      areaId,
+      rect,
     });
+
+    return areaId;
   }
 
   function removeImageArea(
@@ -1112,10 +1096,17 @@ function ReviewDocument({
   );
 }
 
+function ReviewDocumentBoundary() {
+  const searchParams = useSearchParams();
+  const documentId = searchParams.get("documentId");
+
+  return <ReviewContent key={documentId ?? ""} />;
+}
+
 export default function ReviewPage() {
   return (
     <Suspense fallback={null}>
-      <ReviewContent />
+      <ReviewDocumentBoundary />
     </Suspense>
   );
 }

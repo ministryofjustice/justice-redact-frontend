@@ -17,8 +17,15 @@ import {
 
 import PageContent from "../app/review/components/PageContent";
 
+import {
+    addNumberedImageArea,
+} from "../app/review/imageAreaNumbering";
+
 import type {
-    ManualDecision,
+    NumberedReviewState,
+} from "../app/review/imageAreaNumbering";
+
+import type {
     ReviewPageData,
 } from "../app/review/types";
 
@@ -45,34 +52,39 @@ const page: ReviewPageData = {
 };
 
 function ReviewHarness() {
-    const [selections, setSelections] =
-        useState<ManualDecision[]>([]);
+    const [state, setState] =
+        useState<NumberedReviewState>({
+            manualSelections: [],
+            imageAreaCounters: {},
+        });
 
     return (
         <PageContent
             page={page}
             findings={[]}
-            manualSelections={selections}
+            manualSelections={state.manualSelections}
             isPreviewMode={false}
             isRedactMode={true}
             onToggleImageRedaction={vi.fn()}
             onAddImageArea={(pageNumber, imageId, rect) => {
-                setSelections(previous => [
-                    ...previous,
-                    {
-                        id: "area-1",
+                const areaId = crypto.randomUUID();
+
+                setState(previous =>
+                    addNumberedImageArea(previous, {
                         documentId: "document-1",
-                        kind: "image_area",
                         pageNumber,
                         imageId,
-                        areaId: "area-1",
+                        areaId,
                         rect,
-                    },
-                ]);
+                    }),
+                );
+
+                return areaId;
             }}
             onRemoveImageArea={(pageNumber, imageId, areaId) => {
-                setSelections(previous =>
-                    previous.filter(
+                setState(previous => ({
+                    ...previous,
+                    manualSelections: previous.manualSelections.filter(
                         selection =>
                             !(
                                 selection.kind === "image_area" &&
@@ -81,7 +93,7 @@ function ReviewHarness() {
                                 selection.areaId === areaId
                             ),
                     ),
-                );
+                }));
             }}
         />
     );
