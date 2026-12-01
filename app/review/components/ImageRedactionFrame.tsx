@@ -121,10 +121,23 @@ function SelectionCheckmark() {
     );
 }
 
-function Crosshair({ point }: { point: ImagePoint }) {
+function Crosshair({
+    point,
+    isDrawing,
+}: {
+    point: ImagePoint;
+    isDrawing: boolean;
+}) {
+    const armLength = isDrawing ? 9 : 7;
+    const farArmStart = isDrawing ? 20.5 : 22.5;
+
+    const fill = isDrawing ? "#FFFFFF" : "#0B0C0C";
+    const stroke = isDrawing ? "#0B0C0C" : "#FFFFFF";
+
     return (
         <svg
             className="jr-image-area-crosshair"
+            data-drawing={isDrawing}
             style={{
                 left: `${point.x * 100}%`,
                 top: `${point.y * 100}%`,
@@ -132,14 +145,49 @@ function Crosshair({ point }: { point: ImagePoint }) {
             width="30"
             height="30"
             viewBox="0 0 30 30"
+            fill="none"
             aria-hidden="true"
             focusable="false"
         >
-            <rect x="0.5" y="14" width="11" height="2" />
-            <rect x="14" y="0.5" width="2" height="11" />
-            <circle cx="15" cy="15" r="1.5" />
-            <rect x="14" y="18.5" width="2" height="11" />
-            <rect x="18.5" y="14" width="11" height="2" />
+            <rect
+                x="0.5"
+                y="14"
+                width={armLength}
+                height="2"
+                fill={fill}
+                stroke={stroke}
+            />
+            <rect
+                x="14"
+                y="0.5"
+                width="2"
+                height={armLength}
+                fill={fill}
+                stroke={stroke}
+            />
+            <circle
+                cx="15"
+                cy="15"
+                r="1.5"
+                fill={fill}
+                stroke={stroke}
+            />
+            <rect
+                x="14"
+                y={farArmStart}
+                width="2"
+                height={armLength}
+                fill={fill}
+                stroke={stroke}
+            />
+            <rect
+                x={farArmStart}
+                y="14"
+                width={armLength}
+                height="2"
+                fill={fill}
+                stroke={stroke}
+            />
         </svg>
     );
 }
@@ -855,7 +903,7 @@ export default function ImageRedactionFrame({
             return;
         }
 
-        const step = event.shiftKey ? 20 : 40;
+        const step = event.shiftKey ? 10 : 40;
 
         const next = {
             x: clamp01(cursor.x + direction.x * step / bounds.width),
@@ -1047,7 +1095,10 @@ export default function ImageRedactionFrame({
             )}
 
             {keyboardActive && (
-                <Crosshair point={cursor} />
+                <Crosshair
+                    point={cursor}
+                    isDrawing={Boolean(anchor || draft)}
+                />
             )}
         </div>
     );

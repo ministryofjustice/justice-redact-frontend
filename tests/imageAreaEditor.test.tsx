@@ -806,6 +806,275 @@ describe("Design-aligned image-area editor", () => {
         expect(areaButton(1)).toBeTruthy();
     });
 
+    function expectCrosshairVariant(
+        container: HTMLElement,
+        isDrawing: boolean,
+    ) {
+        const crosshair = container.querySelector(
+            ".jr-image-area-crosshair",
+        ) as SVGElement | null;
+
+        expect(crosshair).not.toBeNull();
+
+        if (!crosshair) {
+            throw new Error("Expected an SVG crosshair.");
+        }
+
+        expect(crosshair.getAttribute("data-drawing")).toBe(
+            String(isDrawing),
+        );
+
+        expect(crosshair.getAttribute("width")).toBe("30");
+        expect(crosshair.getAttribute("height")).toBe("30");
+
+        expect(crosshair.getAttribute("viewBox")).toBe(
+            "0 0 30 30",
+        );
+
+        expect(crosshair.getAttribute("aria-hidden")).toBe(
+            "true",
+        );
+
+        expect(crosshair.getAttribute("focusable")).toBe(
+            "false",
+        );
+
+        const armLength = isDrawing ? "9" : "7";
+
+        const farArmStart = isDrawing
+            ? "20.5"
+            : "22.5";
+
+        const fill = isDrawing
+            ? "#FFFFFF"
+            : "#0B0C0C";
+
+        const stroke = isDrawing
+            ? "#0B0C0C"
+            : "#FFFFFF";
+
+        const rectangles = Array.from(
+            crosshair.querySelectorAll("rect"),
+        );
+
+        expect(rectangles).toHaveLength(4);
+
+        expect(
+            rectangles.map(rectangle => [
+                rectangle.getAttribute("x"),
+                rectangle.getAttribute("y"),
+                rectangle.getAttribute("width"),
+                rectangle.getAttribute("height"),
+            ]),
+        ).toEqual([
+            ["0.5", "14", armLength, "2"],
+            ["14", "0.5", "2", armLength],
+            ["14", farArmStart, "2", armLength],
+            [farArmStart, "14", armLength, "2"],
+        ]);
+
+        const centre = crosshair.querySelector("circle");
+
+        expect(centre?.getAttribute("cx")).toBe("15");
+        expect(centre?.getAttribute("cy")).toBe("15");
+        expect(centre?.getAttribute("r")).toBe("1.5");
+
+        const shapes = crosshair.querySelectorAll(
+            "rect, circle",
+        );
+
+        expect(shapes).toHaveLength(5);
+
+        shapes.forEach(shape => {
+            expect(shape.getAttribute("fill")).toBe(fill);
+            expect(shape.getAttribute("stroke")).toBe(stroke);
+        });
+
+        return crosshair;
+    }
+
+    it("uses the supplied default crosshair on keyboard focus", () => {
+        const { container } = render(<Harness />);
+        const surface = prepareSurface(container);
+
+        act(() => surface.focus());
+
+        const crosshair = expectCrosshairVariant(
+            container,
+            false,
+        );
+
+        expect(crosshair.style.left).toBe("50%");
+        expect(crosshair.style.top).toBe("50%");
+    });
+
+    it("retains the default crosshair when moving before drawing", () => {
+        const { container } = render(<Harness />);
+        const surface = prepareSurface(container);
+
+        act(() => surface.focus());
+
+        fireEvent.keyDown(surface, {
+            key: "ArrowRight",
+        });
+
+        expectCrosshairVariant(container, false);
+    });
+
+    it("changes to the drawing crosshair immediately after the first Enter", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        act(() => surface.focus());
+
+        const initialCrosshair = expectCrosshairVariant(
+            container,
+            false,
+        );
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+
+        const drawingCrosshair = expectCrosshairVariant(
+            container,
+            true,
+        );
+
+        // Preserve the same SVG element and its position.
+        expect(drawingCrosshair).toBe(initialCrosshair);
+        expect(drawingCrosshair.style.left).toBe("50%");
+        expect(drawingCrosshair.style.top).toBe("50%");
+
+        expect(onAdd).not.toHaveBeenCalled();
+    });
+
+    it("retains the drawing crosshair while moving the second corner", () => {
+        const { container } = render(<Harness />);
+        const surface = prepareSurface(container);
+
+        act(() => surface.focus());
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+
+        fireEvent.keyDown(surface, {
+            key: "ArrowRight",
+        });
+
+        expectCrosshairVariant(container, true);
+
+        fireEvent.keyDown(surface, {
+            key: "ArrowDown",
+        });
+
+        expectCrosshairVariant(container, true);
+    });
+
+    it("returns to the default crosshair after successful completion", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        act(() => surface.focus());
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+        fireEvent.keyDown(surface, { key: "ArrowRight" });
+        fireEvent.keyDown(surface, { key: "ArrowDown" });
+
+        expectCrosshairVariant(container, true);
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+
+        expect(onAdd).toHaveBeenCalledTimes(1);
+
+        expectCrosshairVariant(container, false);
+    });
+
+    it("retains the drawing crosshair after an invalid keyboard completion", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        act(() => surface.focus());
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+
+        // A 10px by 10px area is below the minimum size.
+        fireEvent.keyDown(surface, {
+            key: "ArrowRight",
+            shiftKey: true,
+        });
+
+        fireEvent.keyDown(surface, {
+            key: "ArrowDown",
+            shiftKey: true,
+        });
+
+        expectCrosshairVariant(container, true);
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+
+        expect(onAdd).not.toHaveBeenCalled();
+
+        // Keyboard drawing remains active for a retry.
+        expectCrosshairVariant(container, true);
+
+        // Three additional 10px movements on each axis
+        // increase the area from 10x10px to 40x40px.
+        for (let index = 0; index < 3; index++) {
+            fireEvent.keyDown(surface, {
+                key: "ArrowRight",
+                shiftKey: true,
+            });
+
+            fireEvent.keyDown(surface, {
+                key: "ArrowDown",
+                shiftKey: true,
+            });
+
+            expectCrosshairVariant(container, true);
+        }
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+
+        expect(onAdd).toHaveBeenCalledTimes(1);
+        expectCrosshairVariant(container, false);
+    });
+
+    it("returns to the default crosshair when drawing is cancelled with Escape", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        act(() => surface.focus());
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+        fireEvent.keyDown(surface, { key: "ArrowRight" });
+        fireEvent.keyDown(surface, { key: "ArrowDown" });
+
+        expectCrosshairVariant(container, true);
+
+        fireEvent.keyDown(surface, { key: "Escape" });
+
+        expect(onAdd).not.toHaveBeenCalled();
+        expectCrosshairVariant(container, false);
+    });
+
     it("centres the crosshair when the image receives keyboard focus", () => {
         const { container } = render(<Harness />);
         const surface = prepareSurface(container);
@@ -823,7 +1092,7 @@ describe("Design-aligned image-area editor", () => {
         );
     });
 
-    it("uses 40px arrow movements and 20px Shift-arrow movements", () => {
+    it("uses 40px arrow movements and 10px Shift-arrow movements", () => {
         const onAdd = vi.fn();
 
         const { container } = render(
@@ -846,25 +1115,18 @@ describe("Design-aligned image-area editor", () => {
             "Cursor moved right 40 pixels.",
         );
 
-        // Smaller movement: 20 CSS pixels.
-        fireEvent.keyDown(surface, {
-            key: "ArrowDown",
-            shiftKey: true,
-        });
+        // Four fine movements of 10 CSS pixels each
+        // produce a valid 40x40px area.
+        for (let index = 0; index < 4; index++) {
+            fireEvent.keyDown(surface, {
+                key: "ArrowDown",
+                shiftKey: true,
+            });
 
-        expect(screen.getByRole("status").textContent).toBe(
-            "Cursor moved down 20 pixels.",
-        );
-
-        // Another 20px movement gives a valid 40x40px area.
-        fireEvent.keyDown(surface, {
-            key: "ArrowDown",
-            shiftKey: true,
-        });
-
-        expect(screen.getByRole("status").textContent).toBe(
-            "Cursor moved down 20 pixels.",
-        );
+            expect(screen.getByRole("status").textContent).toBe(
+                "Cursor moved down 10 pixels.",
+            );
+        }
 
         expect(onAdd).not.toHaveBeenCalled();
 
@@ -1623,7 +1885,7 @@ describe("Design-aligned image-area editor", () => {
         // Start at the centre of the image.
         fireEvent.keyDown(surface, { key: "Enter" });
 
-        // Draw a 40x20px rectangle.
+        // Draw a 40x10px rectangle.
         fireEvent.keyDown(surface, { key: "ArrowRight" });
         fireEvent.keyDown(surface, {
             key: "ArrowDown",
@@ -1639,11 +1901,14 @@ describe("Design-aligned image-area editor", () => {
             "Choose an area at least 36 pixels wide and 32 pixels high.",
         );
 
-        // Increase the height to 40px.
-        fireEvent.keyDown(surface, {
-            key: "ArrowDown",
-            shiftKey: true,
-        });
+        // Increase the height from 10px to 40px
+        // using three additional fine movements.
+        for (let index = 0; index < 3; index++) {
+            fireEvent.keyDown(surface, {
+                key: "ArrowDown",
+                shiftKey: true,
+            });
+        }
 
         fireEvent.keyDown(surface, { key: "Enter" });
 

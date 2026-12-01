@@ -1561,15 +1561,12 @@ main {
   stroke-width: 2px;
 }
 
-/* Supplied 30px inline SVG crosshair. */
 .jr-image-area-crosshair {
   position: absolute;
   display: block;
   transform: translate(-50%, -50%);
   width: 30px;
   height: 30px;
-  fill: var(--jr-image-black);
-  stroke: var(--jr-image-white);
   pointer-events: none;
 }
 
