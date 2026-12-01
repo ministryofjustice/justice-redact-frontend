@@ -805,6 +805,25 @@ main {
   cursor: pointer;
 }
 
+/* Keep the review page context menu inside the viewport.
+   The positioning hook measures its constrained dimensions
+   and chooses the appropriate opening direction.
+
+   Scope this to the review page popup so other consumers
+   of the shared remove-redaction styles remain unchanged. */
+.jr-review-root > .jr-redaction-remove-menu {
+  box-sizing: border-box;
+  max-width: max(0px, calc(100% - 16px));
+  max-height: max(0px, calc(100% - 16px));
+  overflow: auto;
+}
+
+.jr-review-root > .jr-redaction-remove-menu
+  > .jr-redaction-remove-menu__item {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .jr-redaction-remove-menu:hover {
   background: #767676;
   color: #ffffff;

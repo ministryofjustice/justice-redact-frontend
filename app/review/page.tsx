@@ -1,5 +1,6 @@
 "use client";
 
+import { useRedactionRemoveMenuPosition } from "@/features/documents/review/useRedactionRemoveMenuPosition";
 import {
   Suspense,
   useMemo,
@@ -233,6 +234,11 @@ function ReviewDocument({
     isRedactMode,
     setManualSelections,
   });
+
+  useRedactionRemoveMenuPosition(
+    redactionRemoveMenuRef,
+    redactionRemoveMenu,
+  );
 
   const pageRanges = useMemo(() => {
     const totalPages = data?.summary.totalPages ?? 0;
@@ -879,8 +885,8 @@ function ReviewDocument({
           title="Remove redaction"
           style={{
             position: "fixed",
-            left: redactionRemoveMenu.x,
-            top: redactionRemoveMenu.y,
+            left: `var(--jr-remove-menu-x, ${redactionRemoveMenu.x}px)`,
+            top: `var(--jr-remove-menu-y, ${redactionRemoveMenu.y}px)`,
             zIndex: 20,
           }}
           onMouseEnter={() => {
