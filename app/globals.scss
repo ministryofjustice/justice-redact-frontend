@@ -215,6 +215,69 @@ main {
   top: 0;
 }
 
+@media (max-width: 40.0525em) {
+
+  .actions-bar__left,
+  .actions-bar__left .jr-mode-status-group {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    gap: govuk.govuk-spacing(3);
+  }
+
+  .actions-bar__left .moj-button-menu {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+    box-sizing: border-box;
+  }
+
+  .actions-bar .actions-bar__left .govuk-button,
+  .actions-bar .jr-mode-menu>.govuk-button {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .actions-bar__left .moj-button-menu__wrapper {
+    left: 0;
+    right: auto;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .actions-bar__left .moj-button-menu__item {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .actions-bar__left .moj-button-menu:has(> .moj-button-menu__toggle-button[aria-expanded="true"]) {
+    z-index: 2;
+  }
+
+  .actions-bar__left .jr-mode-status-tag {
+    align-self: flex-start;
+    max-width: 100%;
+    min-height: calc(40px - (var(--jr-button-underline-height) * 2));
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .actions-bar__left .jr-mode-status-tag__text {
+    min-width: 0;
+  }
+}
+
 /* Shared review modal */
 .jr-modal__backdrop {
   position: fixed;
