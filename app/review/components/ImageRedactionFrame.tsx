@@ -321,10 +321,17 @@ export default function ImageRedactionFrame({
     const guidanceId = useId();
 
     const imageSurfaceRef = useRef<HTMLDivElement>(null);
+    const areaOverlayRef = useRef<HTMLDivElement>(null);
     const removeButtonRef = useRef<HTMLButtonElement>(null);
     const pointerRef = useRef<PointerGesture | null>(null);
     const pendingCreatedAreaIdRef = useRef<string | null>(null);
     const pendingFocusRef = useRef<"image" | "remove" | null>(null);
+
+    const drawingFocusOriginRef =
+        useRef<HTMLButtonElement | null>(null);
+
+    const pendingCreatedAreaFocusFromRef =
+        useRef<HTMLButtonElement | null>(null);
 
     const [anchor, setAnchor] = useState<ImagePoint | null>(null);
     const [draft, setDraft] = useState<ImageAreaDraft | null>(null);
@@ -332,6 +339,9 @@ export default function ImageRedactionFrame({
     const [keyboardActive, setKeyboardActive] = useState(false);
     const pointerFocusRef = useRef(false);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+    const [restoredAreaFocusId, setRestoredAreaFocusId] =
+        useState<string | null>(null);
     const [announcement, setAnnouncement] = useState({
         text: "",
         revision: 0,
@@ -366,6 +376,10 @@ export default function ImageRedactionFrame({
         Boolean(imageSrc) &&
         loadedImageSrc === imageSrc &&
         Boolean(onAddArea)
+    );
+
+    const orderedAreas = [...areas].sort(
+        (left, right) => left.areaNumber - right.areaNumber,
     );
 
     const selectedAreas = areas.filter(
@@ -437,6 +451,8 @@ export default function ImageRedactionFrame({
     useEffect(() => {
         if (!canDraw) {
             pointerRef.current = null;
+            drawingFocusOriginRef.current = null;
+            pendingCreatedAreaFocusFromRef.current = null;
             setAnchor(null);
             setDraft(null);
             setKeyboardActive(false);
@@ -446,6 +462,9 @@ export default function ImageRedactionFrame({
     useEffect(() => {
         if (!editable) {
             pendingCreatedAreaIdRef.current = null;
+            drawingFocusOriginRef.current = null;
+            pendingCreatedAreaFocusFromRef.current = null;
+            setRestoredAreaFocusId(null);
             setSelectedIds([]);
             setAnnouncement(previous => ({
                 text: "",
@@ -477,8 +496,6 @@ export default function ImageRedactionFrame({
         }
     }, [editable, isManuallyRedacted, areas]);
 
-    // Revalidate an unfinished draft whenever the rendered
-    // image dimensions change. Preserve normalized geometry.
     useEffect(() => {
         const surface = imageSurfaceRef.current;
 
@@ -518,8 +535,6 @@ export default function ImageRedactionFrame({
         return () => observer.disconnect();
     }, [canDraw]);
 
-    // Keep the keyboard crosshair visible when navigating
-    // into horizontally overflowing image content.
     useEffect(() => {
         if (!canDraw || !keyboardActive) {
             return;
@@ -536,8 +551,6 @@ export default function ImageRedactionFrame({
         });
     }, [canDraw, keyboardActive, cursor.x, cursor.y]);
 
-    // Announce the number actually allocated by the
-    // review state instead of predicting it from array length.
     useEffect(() => {
         const areaId = pendingCreatedAreaIdRef.current;
 
@@ -553,13 +566,48 @@ export default function ImageRedactionFrame({
             return;
         }
 
+        const focusOrigin =
+            pendingCreatedAreaFocusFromRef.current;
+
         pendingCreatedAreaIdRef.current = null;
+        pendingCreatedAreaFocusFromRef.current = null;
+
+        if (
+            editable &&
+            !isManuallyRedacted &&
+            focusOrigin
+        ) {
+            const activeElement = document.activeElement;
+
+            const stillOwnsFocus =
+                activeElement === focusOrigin ||
+                activeElement === imageSurfaceRef.current;
+
+            if (stillOwnsFocus) {
+                const target = Array.from(
+                    areaOverlayRef.current
+                        ?.querySelectorAll<HTMLButtonElement>(
+                            ".jr-image-area--interactive",
+                        ) ?? [],
+                ).find(button =>
+                    button.dataset.areaId === created.areaId,
+                );
+
+                if (target && !target.disabled) {
+                    target.focus();
+
+                    if (document.activeElement === target) {
+                        setRestoredAreaFocusId(created.areaId);
+                    }
+                }
+            }
+        }
 
         setAnnouncement(previous => ({
             text: `Redaction area ${created.areaNumber} created.`,
             revision: previous.revision + 1,
         }));
-    }, [areas]);
+    }, [areas, editable, isManuallyRedacted]);
 
     function imageBounds() {
         const bounds =
@@ -627,6 +675,7 @@ export default function ImageRedactionFrame({
 
     function cancelDrawing() {
         pointerRef.current = null;
+        drawingFocusOriginRef.current = null;
         setAnchor(null);
         setDraft(null);
     }
@@ -652,6 +701,8 @@ export default function ImageRedactionFrame({
             return false;
         }
 
+        const focusOrigin = drawingFocusOriginRef.current;
+
         const createdAreaId = onAddArea(
             pageNumber,
             image.imageId,
@@ -661,6 +712,11 @@ export default function ImageRedactionFrame({
         pendingCreatedAreaIdRef.current =
             typeof createdAreaId === "string"
                 ? createdAreaId
+                : null;
+
+        pendingCreatedAreaFocusFromRef.current =
+            typeof createdAreaId === "string"
+                ? focusOrigin
                 : null;
 
         cancelDrawing();
@@ -716,6 +772,21 @@ export default function ImageRedactionFrame({
         }
 
         event.preventDefault();
+
+        if (!anchor) {
+            pendingCreatedAreaFocusFromRef.current = null;
+
+            const activeElement = document.activeElement;
+
+            drawingFocusOriginRef.current =
+                activeElement instanceof HTMLButtonElement &&
+                    activeElement.matches(
+                        ".jr-image-area--interactive:not(:disabled)",
+                    ) &&
+                    areaOverlayRef.current?.contains(activeElement)
+                    ? activeElement
+                    : null;
+        }
 
         if (!areaId && canDraw) {
             pointerFocusRef.current = true;
@@ -824,6 +895,7 @@ export default function ImageRedactionFrame({
         }
 
         if (gesture.areaId) {
+            drawingFocusOriginRef.current = null;
             toggleAreaSelection(gesture.areaId);
             return;
         }
@@ -856,6 +928,9 @@ export default function ImageRedactionFrame({
             setKeyboardActive(true);
 
             if (!anchor) {
+                drawingFocusOriginRef.current = null;
+                pendingCreatedAreaFocusFromRef.current = null;
+
                 setAnchor(cursor);
                 announce("First corner selected.");
             } else {
@@ -993,6 +1068,7 @@ export default function ImageRedactionFrame({
 
     const areaOverlay = (
         <div
+            ref={areaOverlayRef}
             className="jr-review-image-area-overlay"
             style={overlayStyle}
             data-drawing={Boolean(anchor || draft)}
@@ -1013,7 +1089,7 @@ export default function ImageRedactionFrame({
                     }}
                 />
             ) : (
-                areas.map(area => {
+                orderedAreas.map(area => {
                     const selected = selectedIds.includes(area.areaId);
                     const areaLabel = `Redaction area ${area.areaNumber}`;
 
@@ -1038,11 +1114,24 @@ export default function ImageRedactionFrame({
                             key={area.areaId}
                             type="button"
                             className="jr-image-area jr-image-area--interactive"
+                            data-area-id={area.areaId}
+                            data-restored-focus={
+                                restoredAreaFocusId === area.areaId
+                                    ? true
+                                    : undefined
+                            }
                             style={rectangleStyle(area.rect)}
                             aria-label={areaLabel}
                             aria-pressed={selected}
                             disabled={!editable}
                             onFocus={() => announce(`${areaLabel}.`)}
+                            onBlur={() => {
+                                setRestoredAreaFocusId(previous =>
+                                    previous === area.areaId
+                                        ? null
+                                        : previous,
+                                );
+                            }}
                             onPointerDown={event => startPointer(
                                 event,
                                 area.areaId,
@@ -1062,8 +1151,6 @@ export default function ImageRedactionFrame({
                                 }
                             }}
                             onClick={event => {
-                                // Pointer selection is handled on pointer-up.
-                                // Native keyboard activation generates detail 0.
                                 if (event.detail === 0) {
                                     toggleAreaSelection(area.areaId);
                                 }
@@ -1137,7 +1224,11 @@ export default function ImageRedactionFrame({
                             ? !canDraw
                             : undefined
                     }
-                    tabIndex={canDraw ? 0 : -1}
+                    tabIndex={
+                        isManuallyRedacted
+                            ? undefined
+                            : canDraw ? 0 : -1
+                    }
                     data-can-draw={canDraw}
                     onFocus={() => {
                         if (!canDraw || pointerFocusRef.current) {
@@ -1206,15 +1297,11 @@ export default function ImageRedactionFrame({
 
             {showButton ? (
                 <div className="jr-image-controls">
-                    <div
-                        className="jr-image-area-guidance-slot"
-                        inert={isPreviewMode ? true : undefined}
-                    >
-                        <ImageAreaGuidance id={guidanceId} />
-                    </div>
-
                     <div className="jr-image-action-slot">
                         <div className="govuk-button-group jr-image-button-group">
+                            {areaOverlay}
+                            {draftOverlay}
+
                             <button
                                 type="button"
                                 className="govuk-button govuk-button--secondary jr-image-whole-button"
@@ -1230,9 +1317,6 @@ export default function ImageRedactionFrame({
                             >
                                 Redact whole image
                             </button>
-
-                            {areaOverlay}
-                            {draftOverlay}
 
                             <button
                                 ref={removeButtonRef}
@@ -1264,6 +1348,13 @@ export default function ImageRedactionFrame({
                         >
                             Turn on redact mode to make changes to this image.
                         </div>
+                    </div>
+
+                    <div
+                        className="jr-image-area-guidance-slot"
+                        inert={isPreviewMode ? true : undefined}
+                    >
+                        <ImageAreaGuidance id={guidanceId} />
                     </div>
                 </div>
             ) : (

@@ -1489,6 +1489,19 @@ describe("Design-aligned image-area editor", () => {
         expect(removeButton().disabled).toBe(false);
         expect(document.activeElement).toBe(removeButton());
 
+        // A whole-redacted image is not focusable, even
+        // through an explicit programmatic focus request.
+        expect(surface.hasAttribute("tabindex")).toBe(false);
+
+        act(() => surface.focus());
+
+        expect(document.activeElement).toBe(removeButton());
+
+        expect(
+            container.querySelector(".jr-image-area--whole")
+                ?.hasAttribute("tabindex"),
+        ).toBe(false);
+
         expect(screen.getByRole("status").textContent).toBe(
             "Image 1 redacted.",
         );
@@ -1500,6 +1513,7 @@ describe("Design-aligned image-area editor", () => {
         ).toBeNull();
 
         expect(document.activeElement).toBe(surface);
+        expect(surface.tabIndex).toBe(0);
         expect(wholeButton().disabled).toBe(false);
 
         expect(screen.getByRole("status").textContent).toBe(
@@ -1525,12 +1539,337 @@ describe("Design-aligned image-area editor", () => {
             element.textContent?.trim(),
         )).toEqual([
             "Draw a redaction area on Image 1",
-            "How to redact areas of the image",
-            "Redact whole image",
             "Redaction area 1",
             "Redaction area 2",
+            "Redact whole image",
             "Remove redactions",
+            "How to redact areas of the image",
         ]);
+    });
+
+    it("renders restored areas in persistent creation order", () => {
+        const { container } = render(
+            <Harness initialAreas={[secondArea, firstArea]} />,
+        );
+
+        prepareSurface(container);
+
+        const areas = Array.from(
+            container.querySelectorAll(
+                ".jr-image-area--interactive",
+            ),
+        );
+
+        expect(
+            areas.map(area => area.getAttribute("aria-label")),
+        ).toEqual([
+            "Redaction area 1",
+            "Redaction area 2",
+        ]);
+    });
+
+    it("retains area focus during selection and returns focus to the image after keyboard removal", () => {
+        const onRemove = vi.fn();
+
+        const { container } = render(
+            <Harness
+                initialAreas={[firstArea, secondArea]}
+                onRemove={onRemove}
+            />,
+        );
+
+        const surface = prepareSurface(container);
+
+        const first = areaButton(1);
+
+        act(() => first.focus());
+
+        fireEvent.click(first, { detail: 0 });
+
+        expect(document.activeElement).toBe(first);
+
+        expect(first.getAttribute("aria-pressed")).toBe(
+            "true",
+        );
+
+        expect(removeButton().disabled).toBe(false);
+        expect(wholeButton().disabled).toBe(true);
+
+        act(() => removeButton().focus());
+
+        fireEvent.click(removeButton(), { detail: 0 });
+
+        expect(onRemove).toHaveBeenCalledTimes(1);
+
+        expect(onRemove).toHaveBeenCalledWith(
+            1,
+            image.imageId,
+            firstArea.areaId,
+        );
+
+        expect(screen.queryByRole("button", {
+            name: "Redaction area 1",
+        })).toBeNull();
+
+        expect(areaButton(2)).toBeTruthy();
+        expect(document.activeElement).toBe(surface);
+        expect(removeButton().disabled).toBe(true);
+
+        expect(screen.getByRole("status").textContent).toBe(
+            "Redaction area 1 removed.",
+        );
+    });
+
+    it("continues an existing area-focus journey through newly created areas", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness
+                initialAreas={[firstArea]}
+                onAdd={onAdd}
+            />,
+        );
+
+        const surface = prepareSurface(container);
+
+        act(() => areaButton(1).focus());
+
+        expect(document.activeElement).toBe(areaButton(1));
+
+        pointerClick(surface, 240, 20);
+
+        // First corner: do not focus an unfinished area.
+        expect(onAdd).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(surface);
+
+        pointerClick(surface, 320, 90);
+
+        expect(onAdd).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(areaButton(2));
+
+        expect(areaButton(2).getAttribute("aria-pressed")).toBe(
+            "false",
+        );
+
+        expect(areaButton(2).getAttribute("data-restored-focus")).toBe(
+            "true",
+        );
+
+        expect(screen.getByRole("status").textContent).toBe(
+            "Redaction area 2 created.",
+        );
+
+        // Another drawing must continue to the exact new
+        // area rather than skipping it or focusing Area 1.
+        pointerClick(surface, 20, 130);
+        pointerClick(surface, 90, 190);
+
+        expect(onAdd).toHaveBeenCalledTimes(2);
+        expect(document.activeElement).toBe(areaButton(3));
+
+        expect(areaButton(2).hasAttribute(
+            "data-restored-focus",
+        )).toBe(false);
+
+        expect(areaButton(3).getAttribute(
+            "data-restored-focus",
+        )).toBe("true");
+
+        expect(areaButton(3).getAttribute("aria-pressed")).toBe(
+            "false",
+        );
+
+        // The restored indicator must disappear on blur.
+        const summary = container.querySelector("summary")!;
+
+        act(() => summary.focus());
+
+        expect(document.activeElement).toBe(summary);
+
+        expect(areaButton(3).hasAttribute(
+            "data-restored-focus",
+        )).toBe(false);
+    });
+
+    it("restores area focus after a valid drag drawing", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness
+                initialAreas={[firstArea]}
+                onAdd={onAdd}
+            />,
+        );
+
+        const surface = prepareSurface(container);
+
+        act(() => areaButton(1).focus());
+
+        fireEvent.pointerDown(surface, {
+            button: 0,
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+            clientX: 240,
+            clientY: 20,
+        });
+
+        fireEvent.pointerMove(surface, {
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+            clientX: 320,
+            clientY: 90,
+        });
+
+        expect(onAdd).not.toHaveBeenCalled();
+
+        fireEvent.pointerUp(surface, {
+            button: 0,
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+            clientX: 320,
+            clientY: 90,
+        });
+
+        expect(onAdd).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(areaButton(2));
+
+        expect(areaButton(2).getAttribute(
+            "data-restored-focus",
+        )).toBe("true");
+    });
+
+    it("does not move focus to a new area during mouse-only drawing", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness
+                initialAreas={[firstArea]}
+                onAdd={onAdd}
+            />,
+        );
+
+        const surface = prepareSurface(container);
+
+        // No existing area has received keyboard focus.
+        pointerClick(surface, 240, 20);
+        pointerClick(surface, 320, 90);
+
+        expect(onAdd).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(surface);
+
+        expect(areaButton(2).hasAttribute(
+            "data-restored-focus",
+        )).toBe(false);
+
+        expect(areaButton(2).getAttribute("aria-pressed")).toBe(
+            "false",
+        );
+
+        expect(container.querySelector(
+            ".jr-image-area-crosshair",
+        )).toBeNull();
+    });
+
+    it("retains drawing surface focus during normal keyboard creation", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness
+                initialAreas={[firstArea]}
+                onAdd={onAdd}
+            />,
+        );
+
+        const surface = prepareSurface(container);
+
+        act(() => surface.focus());
+
+        fireEvent.keyDown(surface, { key: "Enter" });
+        fireEvent.keyDown(surface, { key: "ArrowRight" });
+        fireEvent.keyDown(surface, { key: "ArrowDown" });
+        fireEvent.keyDown(surface, { key: "Enter" });
+
+        expect(onAdd).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(surface);
+
+        expect(areaButton(2).hasAttribute(
+            "data-restored-focus",
+        )).toBe(false);
+    });
+
+    it("discards focus restoration after an invalid pointer drawing", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness
+                initialAreas={[firstArea]}
+                onAdd={onAdd}
+            />,
+        );
+
+        const surface = prepareSurface(container);
+
+        act(() => areaButton(1).focus());
+
+        pointerClick(surface, 240, 20);
+        pointerClick(surface, 250, 30);
+
+        expect(onAdd).not.toHaveBeenCalled();
+
+        expect(screen.queryByRole("button", {
+            name: "Redaction area 2",
+        })).toBeNull();
+
+        expect(document.activeElement).toBe(surface);
+
+        // A fresh mouse-only drawing must not inherit
+        // the cancelled gesture's focus origin.
+        pointerClick(surface, 240, 20);
+        pointerClick(surface, 320, 90);
+
+        expect(onAdd).toHaveBeenCalledTimes(1);
+
+        expect(document.activeElement).toBe(surface);
+
+        expect(areaButton(2).hasAttribute(
+            "data-restored-focus",
+        )).toBe(false);
+    });
+
+    it("discards focus restoration when drawing is cancelled with Escape", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness
+                initialAreas={[firstArea]}
+                onAdd={onAdd}
+            />,
+        );
+
+        const surface = prepareSurface(container);
+
+        act(() => areaButton(1).focus());
+
+        pointerClick(surface, 240, 20);
+
+        fireEvent.keyDown(surface, { key: "Escape" });
+
+        expect(onAdd).not.toHaveBeenCalled();
+
+        expect(document.activeElement).toBe(surface);
+
+        pointerClick(surface, 240, 20);
+        pointerClick(surface, 320, 90);
+
+        expect(onAdd).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).toBe(surface);
+
+        expect(areaButton(2).hasAttribute(
+            "data-restored-focus",
+        )).toBe(false);
     });
 
     it("replaces editing buttons with guidance in Select mode", () => {

@@ -1451,6 +1451,7 @@ main {
 /* Focus/pressed, selected or deselected.
    Inner yellow, middle black, outer yellow. */
 .jr-image-area--interactive[aria-pressed]:not(:disabled):focus-visible,
+.jr-image-area--interactive[aria-pressed][data-restored-focus="true"]:not(:disabled):focus,
 .jr-image-area--interactive[aria-pressed]:not(:disabled):active {
   z-index: 2;
   background: rgba(0, 0, 0, 0.5);
@@ -1491,6 +1492,7 @@ main {
 }
 
 .jr-image-area--interactive:not(:disabled):focus-visible .jr-image-area-checkmark,
+.jr-image-area--interactive[data-restored-focus="true"]:not(:disabled):focus .jr-image-area-checkmark,
 .jr-image-area--interactive:not(:disabled):active .jr-image-area-checkmark {
   --jr-checkmark-border-offset: 2px;
 }
@@ -1502,6 +1504,7 @@ main {
 }
 
 .jr-image-area--interactive:focus-visible .jr-image-area-checkmark__path,
+.jr-image-area--interactive[data-restored-focus="true"]:not(:disabled):focus .jr-image-area-checkmark__path,
 .jr-image-area--interactive:active .jr-image-area-checkmark__path {
   stroke: var(--jr-image-focus);
 }
@@ -1584,18 +1587,16 @@ main {
   gap: govuk.govuk-spacing(3);
 }
 
-/* Visually position the actions above the guidance,
-   while retaining the agreed DOM focus order. */
+/* Actions precede guidance in both DOM focus order
+   and visual layout. */
 .jr-image-action-slot {
   position: static;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  order: 0;
   min-width: 0;
 }
 
 .jr-image-area-guidance-slot {
-  order: 1;
   min-width: 0;
 }
 
