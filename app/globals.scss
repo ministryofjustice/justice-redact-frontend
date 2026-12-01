@@ -1325,8 +1325,7 @@ main {
 
 /* The active drawing gesture takes precedence over selecting an area.
    This allows the opposite corner to overlap an existing redaction. */
-.jr-review-image-area-overlay[data-drawing="true"]
-  .jr-image-area--interactive {
+.jr-review-image-area-overlay[data-drawing="true"] .jr-image-area--interactive {
   pointer-events: none;
 }
 
@@ -1372,48 +1371,28 @@ main {
   // 2px border without moving the checkmark.
   --jr-checkmark-border-offset: 0px;
 
-  right: calc(
-    var(--jr-checkmark-border-offset) +
-    clamp(
-      0px,
-      calc(
-        (100% - 26px - 2 * var(--jr-checkmark-border-offset)) / 2
-      ),
-      2px
-    )
-  );
+  right: calc(var(--jr-checkmark-border-offset) + clamp(0px,
+        calc((100% - 26px - 2 * var(--jr-checkmark-border-offset)) / 2),
+        2px));
 
-  bottom: calc(
-    var(--jr-checkmark-border-offset) +
-    clamp(
-      0px,
-      calc(
-        (100% - 21px - 2 * var(--jr-checkmark-border-offset)) / 2
-      ),
-      2px
-    )
-  );
+  bottom: calc(var(--jr-checkmark-border-offset) + clamp(0px,
+        calc((100% - 21px - 2 * var(--jr-checkmark-border-offset)) / 2),
+        2px));
 
   width: 26px;
   height: 21px;
 
-  max-width: max(
-    0px,
-    calc(100% - 2 * var(--jr-checkmark-border-offset))
-  );
+  max-width: max(0px,
+      calc(100% - 2 * var(--jr-checkmark-border-offset)));
 
-  max-height: max(
-    0px,
-    calc(100% - 2 * var(--jr-checkmark-border-offset))
-  );
+  max-height: max(0px,
+      calc(100% - 2 * var(--jr-checkmark-border-offset)));
 
   pointer-events: none;
 }
 
-.jr-image-area--interactive:not(:disabled):focus-visible
-  .jr-image-area-checkmark,
-.jr-image-area--interactive:not(:disabled):active
-  .jr-image-area-checkmark {
+.jr-image-area--interactive:not(:disabled):focus-visible .jr-image-area-checkmark,
+.jr-image-area--interactive:not(:disabled):active .jr-image-area-checkmark {
   --jr-checkmark-border-offset: 2px;
 }
 
@@ -1423,10 +1402,8 @@ main {
   stroke-width: 4px;
 }
 
-.jr-image-area--interactive:focus-visible
-  .jr-image-area-checkmark__path,
-.jr-image-area--interactive:active
-  .jr-image-area-checkmark__path {
+.jr-image-area--interactive:focus-visible .jr-image-area-checkmark__path,
+.jr-image-area--interactive:active .jr-image-area-checkmark__path {
   stroke: var(--jr-image-focus);
 }
 
@@ -1657,21 +1634,22 @@ main {
   vertical-align: top;
 }
 
-.jr-review-table-images > .jr-review-image-panel {
+.jr-review-table-images>.jr-review-image-panel {
   min-width: 300px;
 }
 
-/* Contain overflow when the combined minimum widths
-   of table columns cannot fit inside the viewport. */
-.jr-review-table-wrapper:has(
-  .jr-review-table-images > .jr-review-image-panel
-) {
+.jr-review-table-wrapper:has(.jr-review-table-images > .jr-review-image-panel) {
   overflow-x: auto;
+  min-width: 0;
+  padding: 4px;
+  margin-inline: -4px;
+  box-sizing: border-box;
 }
 
 /* Keep redaction boundaries and selection indicators
    distinguishable under operating-system forced colours. */
 @media (forced-colors: active) {
+
   .jr-image-area,
   .jr-image-area-crosshair,
   .jr-image-area-checkmark {
