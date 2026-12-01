@@ -1,3 +1,4 @@
+import { getSoftTextLineBreakOffsets } from "../textLineBreaks";
 import ImageRedactionFrame from "./ImageRedactionFrame";
 import {
     buildAccessibleReviewText,
@@ -408,6 +409,9 @@ export default function PageContent({
                         });
 
                     const sourceText = item.text;
+
+                    const softLineBreakOffsets =
+                        getSoftTextLineBreakOffsets(item);
                     const pdfBoldRanges = getBoldRangesFromTextSpans(sourceText, item.textSpans);
                     const fallbackBoldRanges = getExactLineRanges(sourceText, "Case Note");
                     const boldRanges = [...pdfBoldRanges, ...fallbackBoldRanges];
@@ -441,7 +445,8 @@ export default function PageContent({
                                             item.textSpans,
                                             suggestionsForItem,
                                             manualForItem,
-                                            isPreviewMode
+                                            isPreviewMode,
+                                            softLineBreakOffsets
                                         )
                                         : renderTextSegments(
                                             sourceText,

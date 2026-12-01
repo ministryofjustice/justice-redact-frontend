@@ -474,7 +474,8 @@ export function renderStyledTextSegments(
         end: number;
         redactionGroupId?: string;
     }>,
-    isPreviewMode: boolean
+    isPreviewMode: boolean,
+    softLineBreakOffsets?: ReadonlySet<number>
 ) {
     const suggestions = filterNestedAiSuggestions(rawSuggestions);
     const sourceText = textSpans.map((span) => span.text).join("");
@@ -505,6 +506,24 @@ export function renderStyledTextSegments(
             );
 
             if (!content) return;
+
+            if (
+                span.text === "\n" &&
+                content === "\n" &&
+                overlapStart === span.start &&
+                overlapEnd === span.end &&
+                softLineBreakOffsets?.has(span.start)
+            ) {
+                sliceNodes.push(
+                    <span
+                        key={`${keyPrefix}-soft-break-${index}`}
+                        className="jr-text-soft-break"
+                    >
+                        {content}
+                    </span>
+                );
+                return;
+            }
 
             if (span.isBold) {
                 sliceNodes.push(

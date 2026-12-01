@@ -683,6 +683,24 @@ main {
   white-space: pre-line;
 }
 
+.jr-review-page__content {
+  container-type: inline-size;
+  container-name: jr-review-text;
+}
+
+.jr-text-soft-break {
+  display: inline;
+  white-space: inherit;
+}
+
+@container jr-review-text (width < 940px) {
+  .jr-review-block.redactable[data-item-id] .jr-text-soft-break {
+    white-space: normal;
+  }
+}
+
+
+
 .jr-find-and-redact-success {
   display: flex;
   align-items: center;
@@ -811,15 +829,14 @@ main {
 
    Scope this to the review page popup so other consumers
    of the shared remove-redaction styles remain unchanged. */
-.jr-review-root > .jr-redaction-remove-menu {
+.jr-review-root>.jr-redaction-remove-menu {
   box-sizing: border-box;
   max-width: max(0px, calc(100% - 16px));
   max-height: max(0px, calc(100% - 16px));
   overflow: auto;
 }
 
-.jr-review-root > .jr-redaction-remove-menu
-  > .jr-redaction-remove-menu__item {
+.jr-review-root>.jr-redaction-remove-menu>.jr-redaction-remove-menu__item {
   white-space: normal;
   overflow-wrap: anywhere;
 }
