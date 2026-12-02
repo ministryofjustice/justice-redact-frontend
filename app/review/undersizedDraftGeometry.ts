@@ -1,10 +1,10 @@
 import type { ImageAreaRect } from "./types";
 
-const DASH_LENGTH_PX = 4;
-const DASH_GAP_PX = 8;
+const DASH_LENGTH_PX = 12;
+const DASH_GAP_PX = 4;
 const DASH_PERIOD_PX = DASH_LENGTH_PX + DASH_GAP_PX;
 
-const CORNER_LENGTH_PX = 4;
+const CORNER_LENGTH_PX = 5;
 
 type DashSegment = {
     start: number;
