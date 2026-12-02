@@ -1,3 +1,4 @@
+import { buildUndersizedDraftGeometry } from "../undersizedDraftGeometry";
 import {
     useEffect,
     useId,
@@ -192,46 +193,97 @@ function Crosshair({
     );
 }
 
+type MeasuredImageAreaDraft = ImageAreaDraft & {
+    surfaceWidth: number;
+    surfaceHeight: number;
+};
+
 function UndersizedDraft({
     rect,
+    surfaceWidth,
+    surfaceHeight,
 }: {
     rect: ImageAreaRect;
+    surfaceWidth: number;
+    surfaceHeight: number;
 }) {
-    const width = rect.x1 - rect.x0;
-    const height = rect.y1 - rect.y0;
+    const geometry = buildUndersizedDraftGeometry(
+        rect,
+        surfaceWidth,
+        surfaceHeight,
+    );
 
-    const shape = width === 0 || height === 0
-        ? (
-            <line
-                x1={rect.x0}
-                y1={rect.y0}
-                x2={rect.x1}
-                y2={rect.y1}
-            />
-        )
-        : (
-            <rect
-                x={rect.x0}
-                y={rect.y0}
-                width={width}
-                height={height}
-            />
-        );
+    if (!geometry) {
+        return null;
+    }
+
+    const {
+        x0,
+        y0,
+        x1,
+        y1,
+        width,
+        height,
+        cornerPath,
+        dashPath,
+    } = geometry;
+
+    const isLine = width === 0 || height === 0;
 
     return (
         <svg
             className="jr-image-area-draft--too-small"
-            viewBox="0 0 1 1"
+            viewBox={`0 0 ${surfaceWidth} ${surfaceHeight}`}
             preserveAspectRatio="none"
             aria-hidden="true"
             focusable="false"
         >
+            {/* Render the background first so it does not
+                tint the independently drawn white border. */}
+            {!isLine && (
+                <rect
+                    className="jr-image-area-draft__background"
+                    x={x0}
+                    y={y0}
+                    width={width}
+                    height={height}
+                />
+            )}
+
             <g className="jr-image-area-draft__outer">
-                {shape}
+                {/* Fixed image-coordinate dash pattern. */}
+                {dashPath && (
+                    <path
+                        className="jr-image-area-draft__dashes"
+                        d={dashPath}
+                    />
+                )}
+
+                {/* Corners remain attached to the draft. */}
+                <path
+                    className="jr-image-area-draft__corners"
+                    d={cornerPath}
+                />
             </g>
 
+            {/* The continuous dark stroke sits above
+                the wider white decorative stroke. */}
             <g className="jr-image-area-draft__inner">
-                {shape}
+                {isLine ? (
+                    <line
+                        x1={x0}
+                        y1={y0}
+                        x2={x1}
+                        y2={y1}
+                    />
+                ) : (
+                    <rect
+                        x={x0}
+                        y={y0}
+                        width={width}
+                        height={height}
+                    />
+                )}
             </g>
         </svg>
     );
@@ -334,7 +386,8 @@ export default function ImageRedactionFrame({
         useRef<HTMLButtonElement | null>(null);
 
     const [anchor, setAnchor] = useState<ImagePoint | null>(null);
-    const [draft, setDraft] = useState<ImageAreaDraft | null>(null);
+    const [draft, setDraft] =
+        useState<MeasuredImageAreaDraft | null>(null);
     const [cursor, setCursor] = useState<ImagePoint>(CENTRE);
     const [keyboardActive, setKeyboardActive] = useState(false);
     const pointerFocusRef = useRef(false);
@@ -524,9 +577,23 @@ export default function ImageRedactionFrame({
                     bounds.height,
                 ) === null;
 
-                return tooSmall === previous.tooSmall
-                    ? previous
-                    : { ...previous, tooSmall };
+                const dimensionsUnchanged =
+                    previous.surfaceWidth === bounds.width &&
+                    previous.surfaceHeight === bounds.height;
+
+                if (
+                    tooSmall === previous.tooSmall &&
+                    dimensionsUnchanged
+                ) {
+                    return previous;
+                }
+
+                return {
+                    ...previous,
+                    tooSmall,
+                    surfaceWidth: bounds.width,
+                    surfaceHeight: bounds.height,
+                };
             });
         });
 
@@ -670,6 +737,8 @@ export default function ImageRedactionFrame({
         setDraft({
             rect,
             tooSmall: validArea === null,
+            surfaceWidth: bounds.width,
+            surfaceHeight: bounds.height,
         });
     }
 
@@ -1172,7 +1241,11 @@ export default function ImageRedactionFrame({
         >
             {draft && (
                 draft.tooSmall ? (
-                    <UndersizedDraft rect={draft.rect} />
+                    <UndersizedDraft
+                        rect={draft.rect}
+                        surfaceWidth={draft.surfaceWidth}
+                        surfaceHeight={draft.surfaceHeight}
+                    />
                 ) : (
                     <div
                         className="jr-image-area jr-image-area--draft"

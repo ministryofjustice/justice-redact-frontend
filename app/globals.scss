@@ -1546,20 +1546,26 @@ main {
 }
 
 .jr-image-area-draft--too-small rect,
-.jr-image-area-draft--too-small line {
+.jr-image-area-draft--too-small line,
+.jr-image-area-draft--too-small path {
   vector-effect: non-scaling-stroke;
   stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+
+.jr-image-area-draft__background {
+  fill: #00000033;
+  stroke: none;
 }
 
 .jr-image-area-draft__outer {
   fill: none;
   stroke: #ffffff;
   stroke-width: 6px;
-  stroke-dasharray: 4px 8px;
 }
 
 .jr-image-area-draft__inner {
-  fill: #00000033;
+  fill: none;
   stroke: #484949;
   stroke-width: 2px;
 }

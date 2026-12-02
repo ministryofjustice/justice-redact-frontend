@@ -322,6 +322,322 @@ describe("Design-aligned image-area editor", () => {
     });
 
 
+    it("renders independent corners and image-anchored dashes for an undersized rectangle", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        pointerClick(surface, 40, 40);
+
+        fireEvent.pointerMove(surface, {
+            pointerId: 1,
+            pointerType: "mouse",
+            clientX: 140,
+            clientY: 60,
+        });
+
+        const draft = container.querySelector(
+            ".jr-image-area-draft--too-small",
+        );
+
+        expect(draft).not.toBeNull();
+
+        expect(draft?.getAttribute("viewBox")).toBe(
+            "0 0 400 200",
+        );
+
+        expect(draft?.getAttribute("aria-hidden")).toBe(
+            "true",
+        );
+
+        expect(draft?.getAttribute("focusable")).toBe(
+            "false",
+        );
+
+        const corners = draft?.querySelector(
+            ".jr-image-area-draft__corners",
+        );
+
+        const dashes = draft?.querySelector(
+            ".jr-image-area-draft__dashes",
+        );
+
+        const background = draft?.querySelector(
+            ".jr-image-area-draft__background",
+        );
+
+        const inner = draft?.querySelector(
+            ".jr-image-area-draft__inner rect",
+        );
+
+        expect(corners).not.toBeNull();
+        expect(dashes).not.toBeNull();
+        expect(background).not.toBeNull();
+        expect(inner).not.toBeNull();
+
+        expect(
+            corners?.getAttribute("d"),
+        ).toContain(
+            "M 40 44 V 40 H 44",
+        );
+
+        expect(
+            corners?.getAttribute("d"),
+        ).toContain(
+            "M 136 40 H 140 V 44",
+        );
+
+        expect(
+            dashes?.getAttribute("d"),
+        ).toContain(
+            "M 60 40 H 64",
+        );
+
+        expect(
+            Number(inner?.getAttribute("width")),
+        ).toBeCloseTo(100);
+
+        expect(
+            Number(inner?.getAttribute("height")),
+        ).toBeCloseTo(20);
+
+        expect(onAdd).not.toHaveBeenCalled();
+    });
+
+    it("retains existing dash positions while extending an undersized draft", () => {
+        const { container } = render(<Harness />);
+        const surface = prepareSurface(container);
+
+        pointerClick(surface, 40, 40);
+
+        function moveTo(x: number) {
+            fireEvent.pointerMove(surface, {
+                pointerId: 1,
+                pointerType: "mouse",
+                clientX: x,
+                clientY: 60,
+            });
+
+            const path = container.querySelector(
+                ".jr-image-area-draft__dashes",
+            )?.getAttribute("d") ?? "";
+
+            return path.match(/M[^M]+/g)
+                ?.map(command => command.trim()) ?? [];
+        }
+
+        const initial = moveTo(140);
+        const expanded = moveTo(148);
+
+        expect(initial.length).toBeGreaterThan(0);
+        expect(expanded.length).toBeGreaterThan(
+            initial.length,
+        );
+
+        // Existing visible segments must stay fixed.
+        for (const command of initial) {
+            expect(expanded).toContain(command);
+        }
+
+        // Shrinking restores the previous pattern exactly.
+        expect(moveTo(140)).toEqual(initial);
+    });
+
+    it("renders a genuine keyboard draft line without a rectangular background", () => {
+        const { container } = render(<Harness />);
+        const surface = prepareSurface(container);
+
+        act(() => surface.focus());
+
+        fireEvent.keyDown(surface, {
+            key: "Enter",
+        });
+
+        fireEvent.keyDown(surface, {
+            key: "ArrowRight",
+        });
+
+        const draft = container.querySelector(
+            ".jr-image-area-draft--too-small",
+        );
+
+        expect(draft).not.toBeNull();
+
+        expect(
+            draft?.querySelector("rect"),
+        ).toBeNull();
+
+        const line = draft?.querySelector(
+            ".jr-image-area-draft__inner line",
+        );
+
+        expect(line).not.toBeNull();
+
+        expect(
+            Number(line?.getAttribute("x1")),
+        ).toBeCloseTo(200);
+
+        expect(
+            Number(line?.getAttribute("x2")),
+        ).toBeCloseTo(240);
+
+        expect(
+            Number(line?.getAttribute("y1")),
+        ).toBeCloseTo(100);
+
+        expect(
+            Number(line?.getAttribute("y2")),
+        ).toBeCloseTo(100);
+
+        expect(
+            draft?.querySelector(
+                ".jr-image-area-draft__corners",
+            ),
+        ).not.toBeNull();
+
+        expect(
+            container.querySelector(
+                '.jr-image-area-crosshair[data-drawing="true"]',
+            ),
+        ).not.toBeNull();
+
+        fireEvent.keyDown(surface, {
+            key: "Escape",
+        });
+
+        expect(
+            container.querySelector(
+                ".jr-image-area-draft--too-small",
+            ),
+        ).toBeNull();
+    });
+
+    it("updates the draft SVG when image dimensions change without changing validity", () => {
+        const originalObserver = Object.getOwnPropertyDescriptor(
+            globalThis,
+            "ResizeObserver",
+        );
+
+        let notifyResize: (() => void) | undefined;
+
+        class MockResizeObserver {
+            constructor(callback: ResizeObserverCallback) {
+                notifyResize = () => callback(
+                    [],
+                    this as unknown as ResizeObserver,
+                );
+            }
+
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        }
+
+        Object.defineProperty(globalThis, "ResizeObserver", {
+            configurable: true,
+            writable: true,
+            value: MockResizeObserver,
+        });
+
+        try {
+            const { container, unmount } = render(
+                <Harness />,
+            );
+
+            const surface = prepareSurface(container);
+
+            pointerClick(surface, 40, 40);
+
+            fireEvent.pointerMove(surface, {
+                pointerId: 1,
+                pointerType: "mouse",
+                clientX: 140,
+                clientY: 50,
+            });
+
+            const getDraft = () => container.querySelector(
+                ".jr-image-area-draft--too-small",
+            );
+
+            expect(getDraft()?.getAttribute("viewBox")).toBe(
+                "0 0 400 200",
+            );
+
+            expect(notifyResize).toBeDefined();
+
+            Object.defineProperty(
+                surface,
+                "getBoundingClientRect",
+                {
+                    configurable: true,
+                    value: () => ({
+                        x: 0,
+                        y: 0,
+                        left: 0,
+                        top: 0,
+                        right: 800,
+                        bottom: 400,
+                        width: 800,
+                        height: 400,
+                    }),
+                },
+            );
+
+            act(() => {
+                notifyResize?.();
+            });
+
+            // The rectangle is still undersized because
+            // its height has increased from 10px to 20px.
+            expect(getDraft()).not.toBeNull();
+
+            expect(getDraft()?.getAttribute("viewBox")).toBe(
+                "0 0 800 400",
+            );
+
+            const inner = getDraft()?.querySelector(
+                ".jr-image-area-draft__inner rect",
+            );
+
+            expect(
+                Number(inner?.getAttribute("width")),
+            ).toBeCloseTo(200);
+
+            expect(
+                Number(inner?.getAttribute("height")),
+            ).toBeCloseTo(20);
+
+            const corners = getDraft()?.querySelector(
+                ".jr-image-area-draft__corners",
+            )?.getAttribute("d");
+
+            // The corner remains 4 CSS pixels long,
+            // rather than doubling with the image.
+            expect(corners).toContain(
+                "M 80 84 V 80 H 84",
+            );
+
+            unmount();
+        } finally {
+            if (originalObserver) {
+                Object.defineProperty(
+                    globalThis,
+                    "ResizeObserver",
+                    originalObserver,
+                );
+            } else {
+                Reflect.deleteProperty(
+                    globalThis,
+                    "ResizeObserver",
+                );
+            }
+        }
+    });
+
     it("renders an undersized draft during two-click drawing", () => {
         const onAdd = vi.fn();
 
