@@ -89,18 +89,33 @@ export function useApplyRedactions({
                 status === "deleted",
         );
 
-    // Remove the validation error as soon as a vetter makes
-    // a qualifying redaction, exemption or deletion.
-    useEffect(() => {
-        if (hasQualifyingChanges) {
+    // Validation belongs to the current document and
+    // its qualifying-change state.
+    const [
+        previousValidationContext,
+        setPreviousValidationContext,
+    ] = useState({
+        documentId,
+        hasQualifyingChanges,
+    });
+
+    if (
+        previousValidationContext.documentId !== documentId ||
+        previousValidationContext.hasQualifyingChanges !==
+            hasQualifyingChanges
+    ) {
+        const documentChanged =
+            previousValidationContext.documentId !== documentId;
+
+        setPreviousValidationContext({
+            documentId,
+            hasQualifyingChanges,
+        });
+
+        if (documentChanged || hasQualifyingChanges) {
             setShowNoChangesValidation(false);
         }
-    }, [hasQualifyingChanges]);
-
-    // Never carry this validation error between documents.
-    useEffect(() => {
-        setShowNoChangesValidation(false);
-    }, [documentId]);
+    }
 
     useEffect(() => {
         if (

@@ -285,17 +285,16 @@ describe("addManualTextSelections", () => {
     expect(result).toBe(previous);
   });
 
-  it("clamps selection offsets to the original source text", () => {
+  it("rejects selection offsets outside the original source text", () => {
+    const previous: ManualDecision[] = [];
+
     const result = add(
-      [],
+      previous,
       [span(-10, 100)],
     );
 
-    expect(textDecisions(result)[0]).toMatchObject({
-      start: 0,
-      end: 7,
-      text: "the cat",
-    });
+    expect(result).toBe(previous);
+    expect(textDecisions(result)).toEqual([]);
   });
 
   it("preserves unrelated image decisions", () => {
@@ -565,17 +564,16 @@ describe("addManualTableSelections", () => {
     });
   });
 
-  it("clamps offsets to the table cell source text", () => {
+  it("rejects offsets outside the table cell source text", () => {
+    const previous: ManualDecision[] = [];
+
     const result = addTable(
-      [],
+      previous,
       [{ cell: tableCellOne, start: -10, end: 100 }],
     );
 
-    expect(tableDecisions(result)[0]).toMatchObject({
-      start: 0,
-      end: 7,
-      text: "the cat",
-    });
+    expect(result).toBe(previous);
+    expect(tableDecisions(result)).toEqual([]);
   });
 
   it("ignores whitespace-only ranges and unknown cells", () => {

@@ -4,7 +4,7 @@ import {
   type ContentRange,
 } from "../../../app/review/contentRangeUtils";
 import { subtractContentRanges } from "../../../app/review/subtractContentRanges";
-import { clampRangeValue } from "../../../app/review/textRendering";
+import { isValidUtf16Range } from "../../../app/review/textOffsets";
 
 import type {
   ManualDecision,
@@ -21,6 +21,20 @@ export function addManualTextSelections(
   createId: () => string,
 ): ManualDecision[] {
   if (!documentId || spansToAdd.length === 0) {
+    return previous;
+  }
+
+  if (spansToAdd.some((span) => {
+    const item = page.textItems.find(
+      (candidate) => candidate.itemId === span.itemId,
+    );
+
+    return (
+      span.pageNumber !== page.pageNumber ||
+      !item ||
+      !isValidUtf16Range(item.text, span.start, span.end)
+    );
+  })) {
     return previous;
   }
 
@@ -44,15 +58,8 @@ export function addManualTextSelections(
 
     const sourceText = item.text;
 
-    const start = clampRangeValue(
-      span.start,
-      sourceText.length,
-    );
-
-    const end = clampRangeValue(
-      span.end,
-      sourceText.length,
-    );
+    const start = span.start;
+    const end = span.end;
 
     if (end <= start) {
       continue;
@@ -141,6 +148,24 @@ export function addManualTableSelections(
     return previous;
   }
 
+  const canonicalCells = table.rows.flatMap((row) => row.cells);
+
+  if (cellRanges.some(({ cell, start, end }) => {
+    const canonical = canonicalCells.find(
+      (candidate) =>
+        candidate.cellId === cell.cellId &&
+        candidate.tableId === tableId,
+    );
+
+    return (
+      cell.tableId !== tableId ||
+      !canonical ||
+      !isValidUtf16Range(canonical.text, start, end)
+    );
+  })) {
+    return previous;
+  }
+
   const occupiedRanges =
     getManualDecisionContentRanges(previous);
 
@@ -165,15 +190,8 @@ export function addManualTableSelections(
 
     const sourceText = sourceCell.text;
 
-    const normalisedStart = clampRangeValue(
-      start,
-      sourceText.length,
-    );
-
-    const normalisedEnd = clampRangeValue(
-      end,
-      sourceText.length,
-    );
+    const normalisedStart = start;
+    const normalisedEnd = end;
 
     if (normalisedEnd <= normalisedStart) {
       continue;

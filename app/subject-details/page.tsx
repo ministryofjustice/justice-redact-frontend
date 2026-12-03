@@ -74,6 +74,26 @@ function SubjectDetailsContent() {
         !isCheckingWorkflow && !workflowErrorVariant,
     );
 
+    const detailsLoadDocumentId =
+        !isCheckingWorkflow && !workflowErrorVariant
+            ? documentId || null
+            : null;
+
+    const [
+        previousDetailsLoadDocumentId,
+        setPreviousDetailsLoadDocumentId,
+    ] = useState<string | null>(null);
+
+    if (
+        previousDetailsLoadDocumentId !== detailsLoadDocumentId
+    ) {
+        setPreviousDetailsLoadDocumentId(detailsLoadDocumentId);
+
+        if (detailsLoadDocumentId !== null) {
+            setDetailsLoadError(false);
+        }
+    }
+
     useEffect(() => {
         if (
             !documentId ||
@@ -84,8 +104,6 @@ function SubjectDetailsContent() {
         }
 
         const controller = new AbortController();
-
-        setDetailsLoadError(false);
 
         async function loadSubjectDetails() {
             try {

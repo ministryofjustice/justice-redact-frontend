@@ -78,6 +78,7 @@ async function mockReview(
     };
 
     const reviewPage = {
+        offsetEncoding: "utf16-v1",
         pageNumber: 1,
         textItems: [],
         tables: [],
@@ -108,6 +109,7 @@ async function mockReview(
         `${API_BASE_URL}/documents/${DOCUMENT_ID}/review`,
         async (route) => {
             await fulfillJson(route, {
+                offsetEncoding: "utf16-v1",
                 documentId: DOCUMENT_ID,
                 filename: "test.pdf",
                 status: "ready_for_review",

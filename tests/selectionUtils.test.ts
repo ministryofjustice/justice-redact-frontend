@@ -74,6 +74,7 @@ describe("selection source offsets", () => {
 
         expect(request.decisions[0]).toMatchObject({
             kind: "text",
+            offsetEncoding: "utf16-v1",
             pageNumber: 1,
             itemId: "item-1",
             start: 16,

@@ -28,6 +28,8 @@ export type ReviewTableCell = {
     tableId: string;
     rowIndex: number;
     colIndex: number;
+    rowSpan?: number;
+    colSpan?: number;
     text: string;
     renderText: string;
     bbox: ReviewBBox | null;
@@ -40,6 +42,8 @@ export type ReviewTableRow = { rowIndex: number; cells: ReviewTableCell[] };
 
 export type ReviewTable = {
     tableId: string;
+    rowCount?: number;
+    columnCount?: number;
     bbox: ReviewBBox | null;
     rows: ReviewTableRow[];
 };
@@ -53,7 +57,65 @@ export type ReviewImage = {
     bbox: ReviewBBox | null;
 };
 
+export type ReviewLayoutTextRole =
+    | "paragraph"
+    | "heading"
+    | "label"
+    | "value"
+    | "caption";
+
+export type ReviewLayoutGroupRole =
+    | "flow"
+    | "columns"
+    | "column"
+    | "row"
+    | "list"
+    | "list_item"
+    | "field_group";
+
+export type ReviewLayoutTextRef = {
+    kind: "text";
+    itemId: string;
+    role: ReviewLayoutTextRole;
+    headingLevel?: number;
+};
+
+export type ReviewLayoutTableRef = {
+    kind: "table";
+    tableId: string;
+};
+
+export type ReviewLayoutImageRef = {
+    kind: "image";
+    imageId: string;
+};
+
+export type ReviewLayoutGroup = {
+    kind: "group";
+    role: ReviewLayoutGroupRole;
+    listStyle?: "ordered" | "unordered";
+    children: ReviewLayoutNode[];
+};
+
+export type ReviewLayoutNode =
+    | ReviewLayoutTextRef
+    | ReviewLayoutTableRef
+    | ReviewLayoutImageRef
+    | ReviewLayoutGroup;
+
+export type ReviewPageLayout = {
+    version: 1;
+    blocks: ReviewLayoutNode[];
+};
+
+export type ReviewSearchReference =
+    | { kind: "text"; itemId: string }
+    | { kind: "table"; tableId: string };
+
 export type ReviewPageData = {
+    searchOrder?: ReviewSearchReference[];
+    layout?: ReviewPageLayout | null;
+    offsetEncoding?: "utf16-v1" | null;
     pageNumber: number;
     pageId?: string;
     textItems: ReviewTextItem[];
@@ -62,6 +124,7 @@ export type ReviewPageData = {
 };
 
 export type ReviewFinding = {
+    offsetEncoding?: "utf16-v1" | null;
     id: string;
     kind: "text" | "table_cell" | "image";
     pageNumber: number;
@@ -81,6 +144,7 @@ export type ReviewFinding = {
 };
 
 export type ReviewResponse = {
+    offsetEncoding?: "utf16-v1" | null;
     documentId: string;
     filename: string;
     status: string;
@@ -161,6 +225,7 @@ export type ManualImageAreaDecision = {
 };
 
 export type PersistedTextRedactionDecision = {
+    offsetEncoding?: "utf16-v1" | null;
     kind: "text";
     pageNumber: number;
     itemId: string;
@@ -173,6 +238,7 @@ export type PersistedTextRedactionDecision = {
 };
 
 export type PersistedTableRedactionDecision = {
+    offsetEncoding?: "utf16-v1" | null;
     kind: "table_cell";
     pageNumber: number;
     tableId: string;

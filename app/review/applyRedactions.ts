@@ -1,3 +1,8 @@
+import {
+    assertWireTextRange,
+    REVIEW_OFFSET_ENCODING,
+} from "./textOffsets";
+
 import type {
     ImageAreaCounters,
     ManualDecision,
@@ -28,8 +33,19 @@ export function buildApplyRedactionsRequest(
         decisions: [
             ...manualSelections.map((selection) => {
                 if (selection.kind === "text") {
+                    if (selection.documentId !== documentId) {
+                        throw new Error("Redaction document mismatch.");
+                    }
+
+                    assertWireTextRange(
+                        selection.start,
+                        selection.end,
+                        selection.text,
+                    );
+
                     return {
                         kind: "text",
+                        offsetEncoding: REVIEW_OFFSET_ENCODING,
                         pageNumber: selection.pageNumber,
                         itemId: selection.itemId,
                         start: selection.start,
@@ -44,8 +60,19 @@ export function buildApplyRedactionsRequest(
                 }
 
                 if (selection.kind === "table_cell") {
+                    if (selection.documentId !== documentId) {
+                        throw new Error("Redaction document mismatch.");
+                    }
+
+                    assertWireTextRange(
+                        selection.start,
+                        selection.end,
+                        selection.text,
+                    );
+
                     return {
                         kind: "table_cell",
+                        offsetEncoding: REVIEW_OFFSET_ENCODING,
                         pageNumber: selection.pageNumber,
                         tableId: selection.tableId,
                         cellId: selection.cellId,

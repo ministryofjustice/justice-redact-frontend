@@ -1,3 +1,8 @@
+import {
+    assertReviewPageOffsets,
+    assertReviewResponseOffsets,
+} from "./textOffsets";
+
 import { fetchJson } from "../lib/api";
 import type {
     ReviewPageData,
@@ -163,6 +168,7 @@ export function loadReviewData(
         }
     )
         .then((result) => {
+            assertReviewResponseOffsets(result);
             reviewDataCache.set(
                 documentId,
                 result
@@ -239,6 +245,7 @@ export function loadReviewPages(
             }
         )
             .then((result) => {
+                assertReviewPageOffsets(result.pages);
                 cachePageBatch(
                     cacheKey,
                     result.pages
@@ -304,6 +311,7 @@ export function loadReviewSearchPages(
             }
         )
             .then((result) => {
+                assertReviewPageOffsets(result.pages);
                 cacheReviewSearchPages(
                     documentId,
                     result.pages

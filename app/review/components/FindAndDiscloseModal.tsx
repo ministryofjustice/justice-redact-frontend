@@ -43,6 +43,8 @@ export default function FindAndDiscloseModal({
     onErrorChange,
     onUndoSelected,
 }: FindAndDiscloseModalProps) {
+    const [searchFailed, setSearchFailed] = useState(false);
+
     const [searchTerm, setSearchTerm] = useState("");
     const [submittedSearchTerm, setSubmittedSearchTerm] =
         useState<string | null>(null);
@@ -209,15 +211,23 @@ export default function FindAndDiscloseModal({
             return;
         }
 
+        setSearchFailed(false);
         setSubmittedSearchTerm(trimmedSearchTerm);
-        setResults(
-            findInManualRedactions(
-                pages,
-                manualSelections,
-                trimmedSearchTerm
-            )
-        );
+        setResults([]);
         setSelectedResultIds(new Set());
+
+        try {
+            setResults(
+                findInManualRedactions(
+                    pages,
+                    manualSelections,
+                    trimmedSearchTerm,
+                ),
+            );
+        } catch {
+            setSubmittedSearchTerm(null);
+            setSearchFailed(true);
+        }
     }
 
     function handleResultSelection(
@@ -303,6 +313,14 @@ export default function FindAndDiscloseModal({
                     : undefined
             }
         >
+            {searchFailed && (
+                <p className="govuk-error-message" role="alert">
+                    We could not search this document.
+                    Your existing redactions have been retained.
+                    Try again or close and reopen the review.
+                </p>
+            )}
+
             {isShowingSuccess ? (
                 <>
 

@@ -382,19 +382,19 @@ describe("Design-aligned image-area editor", () => {
         expect(
             corners?.getAttribute("d"),
         ).toContain(
-            "M 40 44 V 40 H 44",
+            "M 40 45 V 40 H 45",
         );
 
         expect(
             corners?.getAttribute("d"),
         ).toContain(
-            "M 136 40 H 140 V 44",
+            "M 135 40 H 140 V 45",
         );
 
         expect(
             dashes?.getAttribute("d"),
         ).toContain(
-            "M 60 40 H 64",
+            "M 64 40 H 76",
         );
 
         expect(
@@ -430,21 +430,29 @@ describe("Design-aligned image-area editor", () => {
                 ?.map(command => command.trim()) ?? [];
         }
 
-        const initial = moveTo(140);
-        const expanded = moveTo(148);
-
-        expect(initial.length).toBeGreaterThan(0);
-        expect(expanded.length).toBeGreaterThan(
-            initial.length,
-        );
-
-        // Existing visible segments must stay fixed.
-        for (const command of initial) {
-            expect(expanded).toContain(command);
+        function horizontalAt(x: number): string[] {
+            return moveTo(x).filter(
+                command => command.includes(" H "),
+            );
         }
 
-        // Shrinking restores the previous pattern exactly.
-        expect(moveTo(140)).toEqual(initial);
+        const initial = horizontalAt(149);
+        const expanded = horizontalAt(165);
+
+        expect(initial).toHaveLength(12);
+
+        expect(expanded).toEqual([
+            ...initial,
+            "M 144 40 H 156",
+            "M 144 60 H 156",
+        ]);
+
+        // Moving back to the original coordinate must
+        // restore the exact original horizontal pattern.
+        expect(horizontalAt(149)).toEqual(initial);
+
+        // Repeated expansion must remain deterministic.
+        expect(horizontalAt(165)).toEqual(expanded);
     });
 
     it("renders a genuine keyboard draft line without a rectangular background", () => {
@@ -615,10 +623,10 @@ describe("Design-aligned image-area editor", () => {
                 ".jr-image-area-draft__corners",
             )?.getAttribute("d");
 
-            // The corner remains 4 CSS pixels long,
+            // The corner remains 5 CSS pixels long,
             // rather than doubling with the image.
             expect(corners).toContain(
-                "M 80 84 V 80 H 84",
+                "M 80 85 V 80 H 85",
             );
 
             unmount();

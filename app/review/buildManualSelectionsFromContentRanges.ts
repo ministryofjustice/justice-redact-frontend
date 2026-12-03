@@ -1,4 +1,10 @@
+import {
+    isValidUtf16Range,
+    isWellFormedUtf16,
+} from "./textOffsets";
+
 import type { ContentRange } from "./contentRangeUtils";
+
 import type {
     ManualTableCellDecision,
     ManualTextDecision,
@@ -9,103 +15,140 @@ type SearchableManualDecision =
     | ManualTextDecision
     | ManualTableCellDecision;
 
+
 function getSourceText(
     pages: ReviewPageData[],
-    range: ContentRange
+    range: ContentRange,
 ): string | null {
-    const page = pages.find(
-        (candidate) =>
-            candidate.pageNumber === range.pageNumber
+    const matchingPages = pages.filter(
+        (page) =>
+            page.pageNumber === range.pageNumber,
     );
 
-    if (!page) {
+    if (matchingPages.length !== 1) {
         return null;
     }
 
+    const page = matchingPages[0];
+
     if (range.kind === "text") {
-        const item = page.textItems.find(
-            (candidate) =>
-                candidate.itemId === range.itemId
+        const items = page.textItems.filter(
+            (item) => item.itemId === range.itemId,
         );
 
-        return item?.text ?? null;
+        return items.length === 1
+            ? items[0].text
+            : null;
     }
 
-    const table = page.tables.find(
-        (candidate) =>
-            candidate.tableId === range.tableId
+    if (range.kind !== "table_cell") {
+        return null;
+    }
+
+    const tables = page.tables.filter(
+        (table) =>
+            table.tableId === range.tableId,
     );
 
-    const cell = table?.rows
+    if (tables.length !== 1) {
+        return null;
+    }
+
+    const table = tables[0];
+
+    const cells = table.rows
         .flatMap((row) => row.cells)
-        .find(
-            (candidate) =>
-                candidate.cellId === range.cellId
+        .filter(
+            (cell) =>
+                cell.cellId === range.cellId,
         );
 
-    return cell?.text ?? null;
+    if (
+        cells.length !== 1 ||
+        cells[0].tableId !== table.tableId
+    ) {
+        return null;
+    }
+
+    return cells[0].text;
 }
+
 
 export function buildManualSelectionsFromContentRanges(
     ranges: ContentRange[],
     pages: ReviewPageData[],
     documentId: string,
-    createId: () => string
+    createId: () => string,
 ): SearchableManualDecision[] {
-    return ranges.flatMap<SearchableManualDecision>((range) => {
-        const sourceText = getSourceText(pages, range);
+    if (!documentId) {
+        return [];
+    }
 
-        if (!sourceText) {
-            return [];
-        }
+    const verified: Array<{
+        range: ContentRange;
+        text: string;
+    }> = [];
 
-        const start = Math.max(
-            0,
-            Math.min(range.start, sourceText.length)
+    // Establish complete and unambiguous source
+    // coverage before allocating any decision IDs.
+    for (const range of ranges) {
+        const sourceText = getSourceText(
+            pages,
+            range,
         );
 
-        const end = Math.max(
-            start,
-            Math.min(range.end, sourceText.length)
+        if (
+            sourceText === null ||
+            typeof sourceText !== "string" ||
+            !isWellFormedUtf16(sourceText) ||
+            !isValidUtf16Range(
+                sourceText,
+                range.start,
+                range.end,
+            )
+        ) {
+            return [];
+        }
+
+        const text = sourceText.slice(
+            range.start,
+            range.end,
         );
 
-        if (end <= start) {
-            return [];
-        }
+        // Exact reconstruction must preserve non-empty
+        // whitespace fragments left by disclosure.
+        // Physical versus synthetic whitespace is verified
+        // by the core PDF resolver during export.
 
-        const text = sourceText.slice(start, end);
+        verified.push({ range, text });
+    }
 
-        if (!text.trim()) {
-            return [];
-        }
-
-        if (range.kind === "text") {
-            return [
-                {
+    return verified.map<SearchableManualDecision>(
+        ({ range, text }) => {
+            if (range.kind === "text") {
+                return {
                     id: createId(),
                     documentId,
                     kind: "text",
                     pageNumber: range.pageNumber,
                     itemId: range.itemId,
-                    start,
-                    end,
+                    start: range.start,
+                    end: range.end,
                     text,
-                },
-            ];
-        }
+                };
+            }
 
-        return [
-            {
+            return {
                 id: createId(),
                 documentId,
                 kind: "table_cell",
                 pageNumber: range.pageNumber,
                 tableId: range.tableId,
                 cellId: range.cellId,
-                start,
-                end,
+                start: range.start,
+                end: range.end,
                 text,
-            },
-        ];
-    });
+            };
+        },
+    );
 }

@@ -1,4 +1,9 @@
 import {
+    assertOffsetEncoding,
+    assertWireTextRange,
+} from "./textOffsets";
+
+import {
     restoreImageAreaNumbering,
 } from "./imageAreaNumbering";
 
@@ -31,6 +36,14 @@ export function buildReviewStateFromPersistedDecisions(
 
     for (const [index, decision] of decisions.entries()) {
         if (decision.kind === "text") {
+            assertOffsetEncoding(decision.offsetEncoding);
+
+            assertWireTextRange(
+                decision.start,
+                decision.end,
+                decision.text,
+            );
+
             manualSelections.push({
                 id: crypto.randomUUID(),
                 documentId,
@@ -49,6 +62,14 @@ export function buildReviewStateFromPersistedDecisions(
         }
 
         if (decision.kind === "table_cell") {
+            assertOffsetEncoding(decision.offsetEncoding);
+
+            assertWireTextRange(
+                decision.start,
+                decision.end,
+                decision.text,
+            );
+
             manualSelections.push({
                 id: crypto.randomUUID(),
                 documentId,

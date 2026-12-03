@@ -1737,11 +1737,13 @@ main {
   vertical-align: top;
 }
 
-.jr-review-table-images>.jr-review-image-panel {
+.jr-review-table-images>.jr-review-image-panel,
+.jr-review-table-cell-images>.jr-review-image-panel {
   min-width: 300px;
 }
 
-.jr-review-table-wrapper:has(.jr-review-table-images > .jr-review-image-panel) {
+.jr-review-table-wrapper:has(.jr-review-table-images > .jr-review-image-panel),
+.jr-review-table-wrapper:has(.jr-review-table-cell-images > .jr-review-image-panel) {
   overflow-x: auto;
   min-width: 0;
   padding: 4px;

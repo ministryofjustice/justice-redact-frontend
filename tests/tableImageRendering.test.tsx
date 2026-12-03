@@ -302,3 +302,388 @@ describe("Table image rendering completeness", () => {
         ).toBeNull();
     });
 });
+
+function makeSemanticBookingTable(): ReviewTable {
+    const tableId = "booking-table";
+    const yEdges = [131.04, 244.56, 351.2, 466.64];
+
+    return {
+        tableId,
+        rowCount: 3,
+        columnCount: 2,
+        bbox: bbox(
+            72.205714,
+            yEdges[0],
+            539.76,
+            yEdges[3],
+        ),
+        rows: [0, 1, 2].map(rowIndex => ({
+            rowIndex,
+            cells: [0, 1].map(colIndex => {
+                const text = colIndex === 0
+                    ? rowIndex === 0 ? "" : " "
+                    : `Booking metadata ${rowIndex + 1}`;
+
+                return {
+                    cellId: `${tableId}-${rowIndex}-${colIndex}`,
+                    tableId,
+                    rowIndex,
+                    colIndex,
+                    rowSpan: 1,
+                    colSpan: 1,
+                    text,
+                    renderText: text,
+                    bbox: bbox(
+                        colIndex === 0
+                            ? 72.205714
+                            : 196.32,
+                        yEdges[rowIndex],
+                        colIndex === 0
+                            ? 196.32
+                            : 539.76,
+                        yEdges[rowIndex + 1],
+                    ),
+                    isHeader: false,
+                    isNumeric: false,
+                };
+            }),
+        })),
+    };
+}
+
+function bookingImages(): ReviewImage[] {
+    return [
+        makeImage(
+            1,
+            bbox(77.65, 131.28, 190.75, 244.38),
+        ),
+        makeImage(
+            2,
+            bbox(77.65, 244.88, 190.77, 348.43),
+        ),
+        makeImage(
+            3,
+            bbox(77.65, 351.92, 190.05, 464.32),
+        ),
+    ];
+}
+
+function renderSemanticBookingPage(
+    images: ReviewImage[],
+    table = makeSemanticBookingTable(),
+    manualSelections: ManualDecision[] = [],
+    isPreviewMode = false,
+    additionalTables: ReviewTable[] = [],
+) {
+    const page: ReviewPageData = {
+        pageNumber: 1,
+        offsetEncoding: "utf16-v1",
+        textItems: [],
+        tables: [table, ...additionalTables],
+        images,
+        layout: {
+            version: 1,
+            blocks: [
+                {
+                    kind: "table",
+                    tableId: table.tableId,
+                },
+                ...images.map(image => ({
+                    kind: "image" as const,
+                    imageId: image.imageId,
+                })),
+                ...additionalTables.map(value => ({
+                    kind: "table" as const,
+                    tableId: value.tableId,
+                })),
+            ],
+        },
+    };
+
+    return render(
+        <PageContent
+            page={page}
+            findings={[]}
+            manualSelections={manualSelections}
+            isPreviewMode={isPreviewMode}
+            isRedactMode={!isPreviewMode}
+            onToggleImageRedaction={vi.fn()}
+            onAddImageArea={vi.fn()}
+            onRemoveImageArea={vi.fn()}
+        />,
+    );
+}
+
+describe("Canonical semantic table image placement", () => {
+    it("restores the original P4R15 three-row two-column table", () => {
+        const { container } = renderSemanticBookingPage(
+            bookingImages(),
+        );
+
+        const table = screen.getByRole("table");
+        const rows = within(table).getAllByRole("row");
+
+        expect(rows).toHaveLength(3);
+
+        rows.forEach((row, index) => {
+            expect(row.children).toHaveLength(2);
+
+            const imageCell = row.children[0];
+            const metadataCell = row.children[1];
+
+            expect(
+                imageCell.contains(imageHeading(index + 1)),
+            ).toBe(true);
+
+            expect(
+                metadataCell.textContent,
+            ).toContain(
+                `Booking metadata ${index + 1}`,
+            );
+
+            expect(
+                imageCell.getAttribute("data-cell-id"),
+            ).toBe(`booking-table-${index}-0`);
+
+            expect(
+                imageCell.querySelector(
+                    ".jr-review-table-cell-images",
+                )?.hasAttribute(
+                    "data-selection-offset-ignore",
+                ),
+            ).toBe(true);
+        });
+
+        expect(
+            container.querySelectorAll(
+                ".jr-review-image-panel",
+            ),
+        ).toHaveLength(3);
+
+        expect(
+            container.querySelectorAll(
+                "[data-cell-id]",
+            ),
+        ).toHaveLength(6);
+
+        expect(
+            container.querySelectorAll(
+                ".jr-review-image-wrapper",
+            ),
+        ).toHaveLength(0);
+    });
+
+    it("does not associate an image crossing two cells", () => {
+        renderSemanticBookingPage([
+            makeImage(
+                1,
+                bbox(100, 160, 240, 200),
+            ),
+        ]);
+
+        expect(
+            screen.getByRole("table").contains(
+                imageHeading(1),
+            ),
+        ).toBe(false);
+
+        expect(imageHeading(1)).toBeTruthy();
+    });
+
+    it("does not associate an image crossing two rows", () => {
+        renderSemanticBookingPage([
+            makeImage(
+                1,
+                bbox(80, 220, 180, 280),
+            ),
+        ]);
+
+        expect(
+            screen.getByRole("table").contains(
+                imageHeading(1),
+            ),
+        ).toBe(false);
+    });
+
+    it("preserves an image independently when its cell contains text", () => {
+        const table = makeSemanticBookingTable();
+
+        table.rows[0].cells[0].text = "Existing text";
+        table.rows[0].cells[0].renderText = "Existing text";
+
+        renderSemanticBookingPage(
+            [bookingImages()[0]],
+            table,
+        );
+
+        expect(
+            screen.getByRole("table").contains(
+                imageHeading(1),
+            ),
+        ).toBe(false);
+
+        expect(
+            screen.getByRole("table").textContent,
+        ).toContain("Existing text");
+    });
+
+    it("does not choose between overlapping table candidates", () => {
+        const competing = makeTable("competing");
+
+        competing.bbox = bbox(
+            75, 140, 180, 220,
+        );
+
+        renderSemanticBookingPage(
+            [bookingImages()[0]],
+            makeSemanticBookingTable(),
+            [],
+            false,
+            [competing],
+        );
+
+        expect(
+            screen.getAllByRole("table").every(
+                table => !table.contains(imageHeading(1)),
+            ),
+        ).toBe(true);
+    });
+
+    it("preserves a merged image cell without introducing another column", () => {
+        const table = makeSemanticBookingTable();
+
+        const merged = table.rows[0].cells[0];
+
+        merged.rowSpan = 2;
+        merged.bbox = bbox(
+            72.205714,
+            131.04,
+            196.32,
+            351.2,
+        );
+
+        table.rows[1].cells =
+            table.rows[1].cells.filter(
+                cell => cell.colIndex !== 0,
+            );
+
+        renderSemanticBookingPage(
+            bookingImages(),
+            table,
+        );
+
+        const rows = screen.getAllByRole("row");
+
+        expect(rows[0].children).toHaveLength(2);
+        expect(rows[1].children).toHaveLength(1);
+        expect(rows[2].children).toHaveLength(2);
+
+        const imageCell = rows[0].children[0];
+
+        expect(
+            imageCell.getAttribute("rowspan"),
+        ).toBe("2");
+
+        expect(
+            imageCell.contains(imageHeading(1)),
+        ).toBe(true);
+
+        expect(
+            imageCell.contains(imageHeading(2)),
+        ).toBe(true);
+
+        expect(
+            rows[2].contains(imageHeading(3)),
+        ).toBe(true);
+    });
+
+    it("preserves independent whole-image and area redactions inside cells", () => {
+        renderSemanticBookingPage(
+            bookingImages(),
+            makeSemanticBookingTable(),
+            [
+                {
+                    id: "whole-image",
+                    documentId: "document-1",
+                    kind: "image",
+                    pageNumber: 1,
+                    imageId: "image-1",
+                },
+                {
+                    id: "area-decision",
+                    documentId: "document-1",
+                    kind: "image_area",
+                    pageNumber: 1,
+                    imageId: "image-2",
+                    areaId: "area-1",
+                    areaNumber: 1,
+                    rect: {
+                        x0: 0.1,
+                        y0: 0.1,
+                        x1: 0.5,
+                        y1: 0.5,
+                    },
+                },
+            ],
+        );
+
+        const rows = screen.getAllByRole("row");
+
+        expect(
+            rows[0].querySelector(
+                ".jr-image-area--whole",
+            ),
+        ).not.toBeNull();
+
+        expect(
+            within(rows[1]).getByRole("button", {
+                name: "Redaction area 1",
+            }),
+        ).toBeTruthy();
+
+        expect(
+            rows[2].querySelector(".jr-image-area"),
+        ).toBeNull();
+    });
+
+    it("preserves image placement and redactions in Preview mode", () => {
+        const { container } = renderSemanticBookingPage(
+            bookingImages(),
+            makeSemanticBookingTable(),
+            [
+                {
+                    id: "whole-image",
+                    documentId: "document-1",
+                    kind: "image",
+                    pageNumber: 1,
+                    imageId: "image-2",
+                },
+            ],
+            true,
+        );
+
+        const rows = screen.getAllByRole("row");
+
+        expect(rows).toHaveLength(3);
+
+        rows.forEach((row, index) => {
+            expect(row.children).toHaveLength(2);
+
+            expect(
+                row.contains(imageHeading(index + 1)),
+            ).toBe(true);
+        });
+
+        expect(
+            rows[1].querySelector(
+                ".jr-image-area--whole.jr-image-area--preview",
+            ),
+        ).not.toBeNull();
+
+        expect(
+            container.querySelectorAll(
+                ".jr-review-image-panel",
+            ),
+        ).toHaveLength(3);
+    });
+});

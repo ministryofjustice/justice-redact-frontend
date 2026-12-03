@@ -385,6 +385,41 @@ export function buildAccessibleReviewText(
         .trim();
 }
 
+/**
+ * Permit only same-position, single-code-unit quote styling.
+ * Any other transformation falls back to canonical text.
+ */
+export function getOffsetPreservingDisplayText(text: string): string {
+    const display = toSmartQuotes(text);
+
+    if (display.length !== text.length) {
+        return text;
+    }
+
+    for (let index = 0; index < text.length; index++) {
+        const original = text[index];
+        const presented = display[index];
+
+        if (original === presented) {
+            continue;
+        }
+
+        const styledSingleQuote =
+            original === "'" &&
+            (presented === "‘" || presented === "’");
+
+        const styledDoubleQuote =
+            original === '"' &&
+            (presented === "“" || presented === "”");
+
+        if (!styledSingleQuote && !styledDoubleQuote) {
+            return text;
+        }
+    }
+
+    return display;
+}
+
 export function renderTextSegments(
     text: string,
     rawSuggestions: ReviewFinding[],
@@ -398,7 +433,7 @@ export function renderTextSegments(
     boldRanges: Array<{ start: number; end: number }> = []
 ) {
     const suggestions = filterNestedAiSuggestions(rawSuggestions);
-    const displayText = toSmartQuotes(text);
+    const displayText = getOffsetPreservingDisplayText(text);
 
     const ranges = buildRenderRanges(
         text,
@@ -479,7 +514,7 @@ export function renderStyledTextSegments(
 ) {
     const suggestions = filterNestedAiSuggestions(rawSuggestions);
     const sourceText = textSpans.map((span) => span.text).join("");
-    const displayText = toSmartQuotes(sourceText);
+    const displayText = getOffsetPreservingDisplayText(sourceText);
 
     const ranges = buildRenderRanges(
         sourceText,

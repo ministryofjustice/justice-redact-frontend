@@ -126,7 +126,7 @@ describe("Table selection ranges", () => {
         ]);
     });
 
-    it("clamps offsets to source text boundaries", () => {
+    it("rejects offsets outside source text boundaries", () => {
         const cell = makeCell(
             "cell-1",
             "hello",
@@ -142,12 +142,7 @@ describe("Table selection ranges", () => {
             () => 100,
         );
 
-        expect(result).toMatchObject([
-            {
-                start: 0,
-                end: 5,
-            },
-        ]);
+        expect(result).toBeNull();
     });
 
     it("ignores whitespace-only cells without removing valid neighbouring cells", () => {

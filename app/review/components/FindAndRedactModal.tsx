@@ -21,6 +21,11 @@ import type {
     ReviewPageData,
 } from "../types";
 import type { ReviewFinding } from "../types";
+import {
+    getCommittedFindRedactionCount,
+    type FindRedactionAttempt,
+} from "../findRedactionFeedback";
+
 import FindResultExcerpt from "./FindResultExcerpt";
 import Modal from "./Modal";
 
@@ -46,12 +51,23 @@ export default function FindAndRedactModal({
     onErrorChange,
     onHighlightSelected,
 }: FindAndRedactModalProps) {
+    const [searchFailed, setSearchFailed] = useState(false);
+
     const [searchTerm, setSearchTerm] = useState("");
     const [submittedSearchTerm, setSubmittedSearchTerm] =
         useState<string | null>(null);
-    const [highlightedCount, setHighlightedCount] = useState<number | null>(
-        null
-    );
+    const [redactionAttempt, setRedactionAttempt] =
+        useState<FindRedactionAttempt | null>(null);
+
+    const highlightedCount =
+        getCommittedFindRedactionCount(
+            redactionAttempt,
+            manualSelections,
+        );
+
+    const replacementFailed =
+        redactionAttempt !== null &&
+        highlightedCount === null;
     const [results, setResults] = useState<FindInDocumentResult[]>([]);
     const [selectedResultIds, setSelectedResultIds] = useState<Set<string>>(
         new Set()
@@ -212,10 +228,23 @@ export default function FindAndRedactModal({
         }
 
         setSubmittedSearchTerm(trimmedSearchTerm);
-        const searchResults = findInDocument(
-            pages,
-            trimmedSearchTerm
-        );
+        setSearchFailed(false);
+        setRedactionAttempt(null);
+        setResults([]);
+        setSelectedResultIds(new Set());
+
+        let searchResults: ReturnType<typeof findInDocument>;
+
+        try {
+            searchResults = findInDocument(
+                pages,
+                trimmedSearchTerm,
+            );
+        } catch {
+            setSubmittedSearchTerm("");
+            setSearchFailed(true);
+            return;
+        }
 
         setResults(searchResults);
 
@@ -272,18 +301,20 @@ export default function FindAndRedactModal({
             return;
         }
 
-        const highlighted = onHighlightSelected(selectedResults);
+        const acceptedCount =
+            onHighlightSelected(selectedResults);
 
-        if (highlighted > 0) {
-            setHighlightedCount(highlighted);
-        }
+        setRedactionAttempt({
+            results: selectedResults,
+            acceptedCount,
+        });
     }
 
     function handleSearchAgain() {
         setSubmittedSearchTerm(null);
         setResults([]);
         setSelectedResultIds(new Set());
-        setHighlightedCount(null);
+        setRedactionAttempt(null);
     }
 
     function handleClose() {
@@ -291,7 +322,7 @@ export default function FindAndRedactModal({
         setSubmittedSearchTerm(null);
         setResults([]);
         setSelectedResultIds(new Set());
-        setHighlightedCount(null);
+        setRedactionAttempt(null);
         onClose();
     }
 
@@ -313,6 +344,14 @@ export default function FindAndRedactModal({
                     : undefined
             }
         >
+            {searchFailed && (
+                <p className="govuk-error-message" role="alert">
+                    We could not search this document.
+                    Your existing redactions have been retained.
+                    Try again or close and reopen the review.
+                </p>
+            )}
+
             {isShowingSuccess ? (
                 <>
 
@@ -560,6 +599,17 @@ export default function FindAndRedactModal({
                             </div>
                         </div>
                     </div>
+
+                    {replacementFailed && (
+                        <p
+                            className="govuk-error-message"
+                            role="alert"
+                        >
+                            The selected text could not be redacted.
+                            Your existing redactions have been retained.
+                            Try searching again.
+                        </p>
+                    )}
 
                     <div className="govuk-button-group govuk-!-margin-top-4">
                         {results.length > 0 ? (
