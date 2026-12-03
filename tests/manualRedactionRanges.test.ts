@@ -65,6 +65,7 @@ const reviewPage = {
                     cells: [
                         {
                             cellId: "cell-1",
+                            tableId: "table-1",
                             text: "the cat",
                         },
                     ],
@@ -312,16 +313,27 @@ describe("building manual redaction decisions", () => {
         ]);
     });
 
-    it("does not create decisions for whitespace-only ranges", () => {
+    it("preserves exact whitespace-only reconstruction ranges", () => {
         const decisions =
             buildManualSelectionsFromContentRanges(
                 [textRange(3, 4)],
                 [reviewPage],
                 DOCUMENT_ID,
-                () => "unused-id",
+                () => "whitespace-decision",
             );
 
-        expect(decisions).toEqual([]);
+        expect(decisions).toHaveLength(1);
+
+        expect(decisions[0]).toMatchObject({
+            id: "whitespace-decision",
+            documentId: DOCUMENT_ID,
+            kind: "text",
+            pageNumber: 1,
+            itemId: "item-1",
+            start: 3,
+            end: 4,
+            text: " ",
+        });
     });
 });
 

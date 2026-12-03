@@ -268,7 +268,7 @@ describe("Text selection ranges", () => {
         ).toEqual({ kind: "ignore" });
     });
 
-    it("ignores rendered items absent from the page source data", () => {
+    it("rejects rendered items absent from the page source data", () => {
         const { textNode } = mountTextItem(
             1,
             "missing-item",
@@ -288,7 +288,7 @@ describe("Text selection ranges", () => {
                     { itemId: "known-item", text: "hello" },
                 ]),
             ]),
-        ).toEqual({ kind: "ignore" });
+        ).toEqual({ kind: "clear" });
     });
 
     it("excludes ignored UI decoration from source-text offsets", () => {

@@ -109,11 +109,9 @@ function ReviewDocument({
 
   const { data, isLoading, error } = useReviewData(documentId);
 
-  useEffect(() => {
-    if (!returnToEnd || !data || isReturnToEndReady) {
-      return;
-    }
-
+  // Initialize the final batch once its page count is
+  // available, before committing an incorrect initial range.
+  if (returnToEnd && data && !isReturnToEndReady) {
     const lastPageIndex = Math.max(
       0,
       data.summary.totalPages - 1
@@ -125,7 +123,7 @@ function ReviewDocument({
 
     setSelectedRangeStart(finalRangeStart);
     setIsReturnToEndReady(true);
-  }, [data, returnToEnd, isReturnToEndReady]);
+  }
 
   const {
     manualSelections,

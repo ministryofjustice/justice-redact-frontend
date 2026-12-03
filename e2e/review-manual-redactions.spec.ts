@@ -30,6 +30,7 @@ const CORS_HEADERS = {
 };
 
 type SavedDecision = {
+    offsetEncoding: "utf16-v1";
     kind: "text" | "table_cell";
     pageNumber: number;
     itemId?: string;
@@ -56,6 +57,7 @@ type MockState = {
 };
 
 const reviewPage = {
+    offsetEncoding: "utf16-v1",
     pageNumber: 1,
     textItems: [
         {
@@ -150,6 +152,7 @@ async function mockReview(
         `${DOCUMENT_API}/review`,
         async (route) => {
             await fulfillJson(route, {
+                offsetEncoding: "utf16-v1",
                 documentId: DOCUMENT_ID,
                 filename: "manual-redactions.pdf",
                 status: "ready_for_review",
@@ -413,6 +416,7 @@ test("manual text selections remain separate and never overlap", async ({
 
     expect(state.saves[0].decisions).toEqual([
         expect.objectContaining({
+            offsetEncoding: "utf16-v1",
             kind: "text",
             pageNumber: 1,
             itemId: "item-1",
@@ -497,6 +501,7 @@ test("manual table-cell selections do not overlap", async ({
 
     expect(state.saves[0].decisions).toEqual([
         expect.objectContaining({
+            offsetEncoding: "utf16-v1",
             kind: "table_cell",
             pageNumber: 1,
             tableId: "table-1",
@@ -580,6 +585,7 @@ test("selection across table cells preserves each cell's offsets", async ({
     expect(save.decisions).toHaveLength(2);
 
     expect(save.decisions[0]).toMatchObject({
+        offsetEncoding: "utf16-v1",
         kind: "table_cell",
         pageNumber: 1,
         tableId: "table-1",
@@ -590,6 +596,7 @@ test("selection across table cells preserves each cell's offsets", async ({
     });
 
     expect(save.decisions[1]).toMatchObject({
+        offsetEncoding: "utf16-v1",
         kind: "table_cell",
         pageNumber: 1,
         tableId: "table-1",
@@ -636,6 +643,7 @@ test("Find and Redact replaces an existing partial redaction with one persisted 
     expect(initialSave.decisions).toHaveLength(1);
 
     expect(initialSave.decisions[0]).toMatchObject({
+        offsetEncoding: "utf16-v1",
         kind: "text",
         pageNumber: 1,
         itemId: "item-1",
@@ -714,6 +722,7 @@ test("Find and Redact replaces an existing partial redaction with one persisted 
     expect(mergedSave.decisions).toHaveLength(1);
 
     expect(mergedSave.decisions[0]).toMatchObject({
+        offsetEncoding: "utf16-v1",
         kind: "text",
         pageNumber: 1,
         itemId: "item-1",
@@ -824,6 +833,7 @@ test("Find and redact part merges overlapping manual redactions and restores the
     expect(initialSave.decisions).toHaveLength(1);
 
     expect(initialSave.decisions[0]).toMatchObject({
+        offsetEncoding: "utf16-v1",
         kind: "text",
         pageNumber: 1,
         itemId: "item-1",
@@ -1003,6 +1013,7 @@ test("Find and redact part merges overlapping manual redactions and restores the
     expect(mergedSave.decisions).toHaveLength(1);
 
     expect(mergedSave.decisions[0]).toMatchObject({
+        offsetEncoding: "utf16-v1",
         kind: "text",
         pageNumber: 1,
         itemId: "item-1",
@@ -1092,6 +1103,7 @@ test("Find and Disclose splits a redaction into independent persisted groups", a
     expect(initialSave.decisions).toHaveLength(1);
 
     expect(initialSave.decisions[0]).toMatchObject({
+        offsetEncoding: "utf16-v1",
         kind: "text",
         pageNumber: 1,
         itemId: "item-1",
@@ -1162,6 +1174,7 @@ test("Find and Disclose splits a redaction into independent persisted groups", a
 
     expect(disclosureSave.decisions).toMatchObject([
         {
+            offsetEncoding: "utf16-v1",
             kind: "text",
             pageNumber: 1,
             itemId: "item-1",
@@ -1172,6 +1185,7 @@ test("Find and Disclose splits a redaction into independent persisted groups", a
             source: "manual",
         },
         {
+            offsetEncoding: "utf16-v1",
             kind: "text",
             pageNumber: 1,
             itemId: "item-1",

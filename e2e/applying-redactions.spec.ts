@@ -121,11 +121,13 @@ test("Back cancels the exact redaction run and returns to Review", async ({
                     "Access-Control-Allow-Credentials": "true",
                 },
                 body: JSON.stringify({
+                    offsetEncoding: "utf16-v1",
                     documentId,
                     filename: "test.pdf",
                     status: "ready_for_review",
                     pages: [
                         {
+                            offsetEncoding: "utf16-v1",
                             pageNumber: 1,
                             textItems: [],
                             tables: [],
@@ -196,6 +198,7 @@ test("Back cancels the exact redaction run and returns to Review", async ({
                     pages: Array.from(
                         { length: 20 },
                         (_, index) => ({
+                            offsetEncoding: "utf16-v1",
                             pageNumber: 101 + index,
                             textItems: [],
                             tables: [],

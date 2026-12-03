@@ -501,14 +501,44 @@ export default function ImageRedactionFrame({
         }));
     }
 
+    // Reset transient drawing state when the available
+    // interaction capabilities change.
+    const [previousCanDraw, setPreviousCanDraw] =
+        useState(true);
+
+    const [previousEditable, setPreviousEditable] =
+        useState(true);
+
+    if (previousCanDraw !== canDraw) {
+        setPreviousCanDraw(canDraw);
+
+        if (!canDraw) {
+            setAnchor(null);
+            setDraft(null);
+            setKeyboardActive(false);
+        }
+    }
+
+    if (previousEditable !== editable) {
+        setPreviousEditable(editable);
+
+        if (!editable) {
+            setRestoredAreaFocusId(null);
+            setSelectedIds([]);
+            setAnnouncement(previous => ({
+                text: "",
+                revision: previous.revision + 1,
+            }));
+        }
+    }
+
+    // Imperative pointer and focus bookkeeping remains
+    // synchronized after React commits the render.
     useEffect(() => {
         if (!canDraw) {
             pointerRef.current = null;
             drawingFocusOriginRef.current = null;
             pendingCreatedAreaFocusFromRef.current = null;
-            setAnchor(null);
-            setDraft(null);
-            setKeyboardActive(false);
         }
     }, [canDraw]);
 
@@ -517,12 +547,6 @@ export default function ImageRedactionFrame({
             pendingCreatedAreaIdRef.current = null;
             drawingFocusOriginRef.current = null;
             pendingCreatedAreaFocusFromRef.current = null;
-            setRestoredAreaFocusId(null);
-            setSelectedIds([]);
-            setAnnouncement(previous => ({
-                text: "",
-                revision: previous.revision + 1,
-            }));
         }
     }, [editable]);
 

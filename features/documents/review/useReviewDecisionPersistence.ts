@@ -5,6 +5,7 @@ import {
     useEffect,
     useRef,
     useState,
+    useMemo,
 } from "react";
 import type {
     Dispatch,
@@ -145,6 +146,23 @@ export function useReviewDecisionPersistence(
         setLoadedDecisionDocumentId,
     ] = useState<string | null>(null);
 
+    const eligibleLoadDocumentId =
+        documentId && hasReviewData
+            ? documentId
+            : null;
+
+    const [
+        previousLoadDocumentId,
+        setPreviousLoadDocumentId,
+    ] = useState<string | null>(null);
+
+    // A document transition or loss of Review data must
+    // invalidate the previous loaded-decision identity.
+    if (previousLoadDocumentId !== eligibleLoadDocumentId) {
+        setPreviousLoadDocumentId(eligibleLoadDocumentId);
+        setLoadedDecisionDocumentId(null);
+    }
+
     const hasLoadedPersistedDecisions =
         hasReviewData &&
         documentId !== null &&
@@ -153,7 +171,7 @@ export function useReviewDecisionPersistence(
     const [decisionLoadError, setDecisionLoadError] = useState(false);
 
     const [
-        decisionSaveError,
+        asynchronousDecisionSaveError,
         setDecisionSaveError,
     ] = useState<string | null>(null);
 
@@ -177,6 +195,49 @@ export function useReviewDecisionPersistence(
         Promise<SaveRedactionDecisionsResponse> | null
     >(null);
 
+    // Request integrity is derived from current Review
+    // state, rather than being synchronized through an effect.
+    const requestValidation = useMemo(() => {
+        if (
+            !documentId ||
+            !hasLoadedPersistedDecisions ||
+            decisionLoadError ||
+            hasDecisionConflict
+        ) {
+            return { status: "inactive" } as const;
+        }
+
+        try {
+            const request = buildApplyRedactionsRequest(
+                documentId,
+                manualSelections,
+                pageStatuses,
+                imageAreaCounters,
+            );
+
+            return {
+                status: "valid",
+                serialized: JSON.stringify(request),
+            } as const;
+        } catch {
+            return { status: "invalid" } as const;
+        }
+    }, [
+        documentId,
+        hasLoadedPersistedDecisions,
+        decisionLoadError,
+        hasDecisionConflict,
+        manualSelections,
+        pageStatuses,
+        imageAreaCounters,
+    ]);
+
+    const decisionSaveError =
+        requestValidation.status === "invalid"
+            ? "Unable to save redaction decisions. " +
+              "One or more text redaction ranges are invalid."
+            : asynchronousDecisionSaveError;
+
     useEffect(() => {
         if (!documentId || !hasReviewData) {
             return;
@@ -184,8 +245,6 @@ export function useReviewDecisionPersistence(
 
         const currentDocumentId = documentId;
         let isActive = true;
-
-        setLoadedDecisionDocumentId(null);
 
         async function loadPersistedDecisions() {
             try {
@@ -365,28 +424,12 @@ export function useReviewDecisionPersistence(
             return;
         }
 
-        let currentRequest: ReturnType<
-            typeof buildApplyRedactionsRequest
-        >;
-
-        try {
-            currentRequest = buildApplyRedactionsRequest(
-                documentId,
-                manualSelections,
-                pageStatuses,
-                imageAreaCounters,
-            );
-        } catch {
-            setDecisionSaveError(
-                "Unable to save redaction decisions. " +
-                "One or more text redaction ranges are invalid.",
-            );
-
+        if (requestValidation.status !== "valid") {
             return;
         }
 
         const currentDecisionState =
-            JSON.stringify(currentRequest);
+            requestValidation.serialized;
 
         if (
             currentDecisionState ===
@@ -453,6 +496,7 @@ export function useReviewDecisionPersistence(
             }
         };
     }, [
+        requestValidation,
         documentId,
         manualSelections,
         pageStatuses,
