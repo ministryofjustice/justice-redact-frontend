@@ -45,7 +45,10 @@ import type {
   ReviewTableCell,
   ReviewMode,
 } from "./types";
-import { buildSelectedTableCellRanges } from "./tableSelectionRanges";
+import {
+  buildSelectedTableCellRanges,
+  verifySelectedTableCells,
+} from "./tableSelectionRanges";
 import FindAndRedactModal from "./components/FindAndRedactModal";
 import FindAndPartiallyRedactModal from "./components/FindAndPartiallyRedactModal";
 import FindAndDiscloseModal from "./components/FindAndDiscloseModal";
@@ -435,23 +438,46 @@ function ReviewDocument({
 
     const pageNumber = Number(startPageNumber);
 
-    const page = visiblePages.find(
-      (candidate) =>
-        candidate.pageNumber === pageNumber
+    const matchingPages = visiblePages.filter(
+      candidate => candidate.pageNumber === pageNumber,
     );
 
-    const table = page?.tables.find(
-      (candidate) =>
-        candidate.tableId === startTableId
-    );
+    const page = matchingPages[0];
 
-    if (!page || !table) {
+    const matchingTables = page?.tables.filter(
+      candidate => candidate.tableId === startTableId,
+    ) ?? [];
+
+    const table = matchingTables[0];
+
+    if (
+      matchingPages.length !== 1 ||
+      matchingTables.length !== 1 ||
+      !page ||
+      !table
+    ) {
       selection.removeAllRanges();
       return true;
     }
 
+    const selectedCells = verifySelectedTableCells(
+      table,
+      pageNumber,
+      range,
+      startElement,
+      endElement,
+    );
+
+    if (!selectedCells?.length) {
+      selection.removeAllRanges();
+      return true;
+    }
+
+    const firstCell = selectedCells[0];
+    const lastCell = selectedCells[selectedCells.length - 1];
+
     const cellRanges = buildSelectedTableCellRanges(
-      table.rows.flatMap((row) => row.cells),
+      selectedCells,
       startCellId,
       endCellId,
       () =>
@@ -459,12 +485,14 @@ function ReviewDocument({
           startElement,
           range.startContainer,
           range.startOffset,
+          firstCell.text,
         ),
       () =>
         getTextOffsetWithinItem(
           endElement,
           range.endContainer,
           range.endOffset,
+          lastCell.text,
         ),
     );
 

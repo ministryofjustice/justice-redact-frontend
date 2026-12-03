@@ -182,7 +182,7 @@ function isSoftLineBreak(
         previousWidth / blockWidth <
         MIN_LINE_WIDTH_RATIO
     ) {
-        false;
+        return false;
     }
 
     if (

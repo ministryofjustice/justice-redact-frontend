@@ -1,8 +1,9 @@
-import { clampRangeValue } from "./textRendering";
+import { isValidUtf16Range } from "./textOffsets";
 
 import {
     getClosestElementWithAttribute,
     getTextOffsetWithinItem,
+    hasExactSelectionSource,
 } from "./selectionUtils";
 
 import type {
@@ -24,7 +25,7 @@ export function resolveSelectedTextRanges(
     visiblePages: ReviewPageData[],
 ): TextSelectionResolution {
     const intersectedElements = Array.from(
-        document.querySelectorAll<HTMLElement>(
+        range.startContainer.ownerDocument!.querySelectorAll<HTMLElement>(
             ".jr-review-block.redactable[data-page-number][data-item-id]",
         ),
     ).filter((element) => {
@@ -80,55 +81,108 @@ export function resolveSelectedTextRanges(
         "data-item-id",
     );
 
+    // Both endpoints must belong to actual canonical text
+    // elements participating in this selection.
+    if (
+        !startElement ||
+        !endElement ||
+        !intersectedElements.includes(startElement) ||
+        !intersectedElements.includes(endElement)
+    ) {
+        return { kind: "clear" };
+    }
+
+    // Mixed text/table selections are not supported.
+    // Never silently redact only part of such a selection.
+    const tableCells = range.startContainer.ownerDocument!
+        .querySelectorAll("[data-table-id][data-cell-id]");
+
+    if (Array.from(tableCells).some(cell => range.intersectsNode(cell))) {
+        return { kind: "clear" };
+    }
+
+    const seenItemIds = new Set<string>();
+
     const spans: ManualSpan[] = [];
+    let invalidSelection = false;
 
     intersectedElements.forEach((element) => {
         const itemId = element.dataset.itemId;
 
-        if (!itemId) {
+        if (
+            !itemId ||
+            seenItemIds.has(itemId) ||
+            element.dataset.pageNumber !== String(pageNumber)
+        ) {
+            invalidSelection = true;
             return;
         }
 
-        const item = page.textItems.find(
-            (candidate) => candidate.itemId === itemId,
+        seenItemIds.add(itemId);
+
+        const matches = page.textItems.filter(
+            candidate => candidate.itemId === itemId,
         );
 
-        if (!item) {
+        const item = matches[0];
+
+        if (matches.length !== 1 || !item) {
+            invalidSelection = true;
             return;
         }
 
         const sourceText = item.text;
 
         let start = 0;
+        if (!hasExactSelectionSource(element, sourceText)) {
+            invalidSelection = true;
+            return;
+        }
+
         let end = sourceText.length;
 
-        if (startElement?.dataset.itemId === itemId) {
+        if (startElement === element) {
             start = getTextOffsetWithinItem(
                 element,
                 range.startContainer,
                 range.startOffset,
+                sourceText,
             );
         }
 
-        if (endElement?.dataset.itemId === itemId) {
+        if (endElement === element) {
             end = getTextOffsetWithinItem(
                 element,
                 range.endContainer,
                 range.endOffset,
+                sourceText,
             );
         }
 
-        const normalisedStart = clampRangeValue(
-            Math.min(start, end),
-            sourceText.length,
-        );
+        if (
+            !Number.isSafeInteger(start) ||
+            !Number.isSafeInteger(end) ||
+            start < 0 ||
+            end > sourceText.length ||
+            end < start
+        ) {
+            invalidSelection = true;
+            return;
+        }
 
-        const normalisedEnd = clampRangeValue(
-            Math.max(start, end),
-            sourceText.length,
-        );
+        const normalisedStart = start;
+        const normalisedEnd = end;
 
-        if (normalisedEnd <= normalisedStart) {
+        if (normalisedStart === normalisedEnd) {
+            return;
+        }
+
+        if (!isValidUtf16Range(
+            sourceText,
+            normalisedStart,
+            normalisedEnd,
+        )) {
+            invalidSelection = true;
             return;
         }
 
@@ -147,6 +201,10 @@ export function resolveSelectedTextRanges(
             end: normalisedEnd,
         });
     });
+
+    if (invalidSelection) {
+        return { kind: "clear" };
+    }
 
     if (spans.length === 0) {
         return { kind: "ignore" };

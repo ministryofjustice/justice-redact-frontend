@@ -24,6 +24,11 @@ import {
 } from "../contentRangeUtils";
 
 import { mergeContentRanges } from "../mergeContentRanges";
+
+import {
+    getCommittedPartialFindRedactionCount,
+    type PartialFindRedactionAttempt,
+} from "../findRedactionFeedback";
 import type {
     ManualDecision,
     ReviewPageData,
@@ -71,6 +76,8 @@ export default function FindAndPartiallyRedactModal({
     onErrorChange,
     onHighlightSelected,
 }: FindAndPartiallyRedactModalProps) {
+    const [searchFailed, setSearchFailed] = useState(false);
+
     const [searchTerm, setSearchTerm] = useState("");
     const [submittedSearchTerm, setSubmittedSearchTerm] =
         useState<string | null>(null);
@@ -90,8 +97,18 @@ export default function FindAndPartiallyRedactModal({
         }
     }, [isOpen, onErrorChange]);
 
-    const [highlightedCount, setHighlightedCount] =
-        useState<number | null>(null);
+    const [redactionAttempt, setRedactionAttempt] =
+        useState<PartialFindRedactionAttempt | null>(null);
+
+    const highlightedCount =
+        getCommittedPartialFindRedactionCount(
+            redactionAttempt,
+            manualSelections,
+        );
+
+    const replacementFailed =
+        redactionAttempt !== null &&
+        highlightedCount === null;
     const [partialRedactionRemoveMenu, setPartialRedactionRemoveMenu] =
         useState<{
             x: number;
@@ -132,7 +149,7 @@ export default function FindAndPartiallyRedactModal({
         closePartialRedactionRemoveMenu();
         setResults([]);
         setSelectedResultIds(new Set());
-        setHighlightedCount(null);
+        setRedactionAttempt(null);
         setIsShowingResults(false);
     }
 
@@ -643,10 +660,23 @@ export default function FindAndPartiallyRedactModal({
         }
 
 
-        const searchResults = findInDocument(
-            pages,
-            submittedSearchTerm
-        );
+        setSearchFailed(false);
+        setRedactionAttempt(null);
+        setResults([]);
+        setSelectedResultIds(new Set());
+
+        let searchResults: ReturnType<typeof findInDocument>;
+
+        try {
+            searchResults = findInDocument(
+                pages,
+                submittedSearchTerm,
+            );
+        } catch {
+            setIsShowingResults(false);
+            setSearchFailed(true);
+            return;
+        }
 
         setResults(searchResults);
 
@@ -715,18 +745,48 @@ export default function FindAndPartiallyRedactModal({
             ),
         };
 
-        const highlighted = onHighlightSelected(
-            results,
-            selectedResultIds,
-            normalisedSelectedRange
+        const selectedResults = results.filter(
+            (result) => selectedResultIds.has(result.id),
         );
 
-        if (highlighted > 0) {
-            setHighlightedCount(highlighted);
+        if (selectedResults.length === 0) {
+            return;
         }
+
+        const rangesByResult = selectedResults.map(
+            (result) =>
+                buildPartialContentRanges(
+                    pages,
+                    result,
+                    normalisedSelectedRange,
+                ),
+        );
+
+        if (rangesByResult.some(
+            (ranges) => ranges.length === 0,
+        )) {
+            setRedactionAttempt({
+                rangesByResult,
+                acceptedCount: 0,
+            });
+
+            return;
+        }
+
+        const acceptedCount = onHighlightSelected(
+            results,
+            selectedResultIds,
+            normalisedSelectedRange,
+        );
+
+        setRedactionAttempt({
+            rangesByResult,
+            acceptedCount,
+        });
     }
 
     function handleGoBackFromResults() {
+        setRedactionAttempt(null);
         setResults([]);
         setSelectedResultIds(new Set());
         setIsShowingResults(false);
@@ -742,7 +802,7 @@ export default function FindAndPartiallyRedactModal({
         closePartialRedactionRemoveMenu();
         setResults([]);
         setSelectedResultIds(new Set());
-        setHighlightedCount(null);
+        setRedactionAttempt(null);
         setIsShowingResults(false);
     }
 
@@ -769,6 +829,14 @@ export default function FindAndPartiallyRedactModal({
                     : "standard"
             }
         >
+            {searchFailed && (
+                <p className="govuk-error-message" role="alert">
+                    We could not search this document.
+                    Your existing redactions have been retained.
+                    Try again or close and reopen the review.
+                </p>
+            )}
+
             {isShowingSuccess ? (
                 <>
                     <h2 className="govuk-heading-l">
@@ -971,6 +1039,16 @@ export default function FindAndPartiallyRedactModal({
                             </div>
                         </div>
                     </div>
+
+                    {replacementFailed && (
+                        <p
+                            className="govuk-error-message"
+                            role="alert"
+                        >
+                            The selected text could not be redacted.
+                            Check your selection and try again.
+                        </p>
+                    )}
 
                     <div className="govuk-button-group govuk-!-margin-top-4">
                         {results.length > 0 ? (

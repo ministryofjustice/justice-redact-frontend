@@ -1,6 +1,11 @@
-import { clampRangeValue } from "./textRendering";
+import {
+    isUtf16Boundary,
+    isWellFormedUtf16,
+} from "./textOffsets";
 
-import type { ReviewTableCell } from "./types";
+import type { ReviewTable, ReviewTableCell } from "./types";
+import { hasExactSelectionSource } from "./selectionUtils";
+import { buildTableRenderRows } from "./reviewTableTopology";
 
 export type SelectedTableCellRange = {
     cell: ReviewTableCell;
@@ -21,6 +26,14 @@ export function buildSelectedTableCellRanges(
             left.colIndex - right.colIndex,
     );
 
+    const cellIds = new Set(
+        orderedCells.map((cell) => cell.cellId),
+    );
+
+    if (cellIds.size !== orderedCells.length) {
+        return null;
+    }
+
     const startCellIndex = orderedCells.findIndex(
         (cell) => cell.cellId === startCellId,
     );
@@ -33,6 +46,28 @@ export function buildSelectedTableCellRanges(
         return null;
     }
 
+    const startCell = orderedCells[startCellIndex];
+    const endCell = orderedCells[endCellIndex];
+
+    let startOffset: number;
+    let endOffset: number;
+
+    try {
+        startOffset = getStartOffset();
+        endOffset = getEndOffset();
+    } catch {
+        return null;
+    }
+
+    if (
+        !isUtf16Boundary(startCell.text, startOffset) ||
+        !isUtf16Boundary(endCell.text, endOffset)
+    ) {
+        return null;
+    }
+
+    const isReversed = startCellIndex > endCellIndex;
+
     const firstCellIndex = Math.min(
         startCellIndex,
         endCellIndex,
@@ -43,52 +78,175 @@ export function buildSelectedTableCellRanges(
         endCellIndex,
     );
 
+    const sameCell = firstCellIndex === lastCellIndex;
+
+    const firstOffset = sameCell
+        ? Math.min(startOffset, endOffset)
+        : isReversed
+            ? endOffset
+            : startOffset;
+
+    const lastOffset = sameCell
+        ? Math.max(startOffset, endOffset)
+        : isReversed
+            ? startOffset
+            : endOffset;
+
     const selectedCells = orderedCells.slice(
         firstCellIndex,
         lastCellIndex + 1,
     );
 
-    return selectedCells.flatMap<SelectedTableCellRange>(
-        (cell, index) => {
-            const sourceText = cell.text;
+    const ranges: SelectedTableCellRange[] = [];
 
-            if (!sourceText.trim()) {
-                return [];
-            }
+    for (const [index, cell] of selectedCells.entries()) {
+        const sourceText = cell.text;
 
-            const isFirstCell = index === 0;
-            const isLastCell =
-                index === selectedCells.length - 1;
+        if (!isWellFormedUtf16(sourceText)) {
+            return null;
+        }
 
-            const start = isFirstCell
-                ? getStartOffset()
-                : 0;
+        const start = index === 0
+            ? firstOffset
+            : 0;
 
-            const end = isLastCell
-                ? getEndOffset()
-                : sourceText.length;
+        const end = index === selectedCells.length - 1
+            ? lastOffset
+            : sourceText.length;
 
-            const normalisedStart = clampRangeValue(
-                Math.min(start, end),
-                sourceText.length,
+        if (
+            !isUtf16Boundary(sourceText, start) ||
+            !isUtf16Boundary(sourceText, end) ||
+            end < start
+        ) {
+            return null;
+        }
+
+        // Empty cells, whitespace-only ranges and
+        // zero-length endpoint selections are valid
+        // traversal boundaries, not redaction decisions.
+        if (
+            start === end ||
+            !sourceText.slice(start, end).trim()
+        ) {
+            continue;
+        }
+
+        ranges.push({
+            cell,
+            start,
+            end,
+        });
+    }
+
+    return ranges;
+}
+
+
+/**
+ * Verify that selected DOM cells correspond exactly to
+ * the original canonical table cells in reading order.
+ */
+export function verifySelectedTableCells(
+    table: ReviewTable,
+    pageNumber: number,
+    range: Range,
+    startElement: HTMLElement,
+    endElement: HTMLElement,
+): ReviewTableCell[] | null {
+    try {
+        const tableElement = startElement.closest("table");
+
+        if (
+            !tableElement ||
+            tableElement !== endElement.closest("table") ||
+            !startElement.contains(range.startContainer) ||
+            !endElement.contains(range.endContainer)
+        ) {
+            return null;
+        }
+
+        const canonicalCells = buildTableRenderRows(table)
+            .flatMap(({ slots }) =>
+                slots.flatMap(slot =>
+                    slot.kind === "cell" ? [slot.cell] : []
+                )
             );
 
-            const normalisedEnd = clampRangeValue(
-                Math.max(start, end),
-                sourceText.length,
-            );
+        // The existing range builder sorts by row/column.
+        // Its order must agree with the actual rendered order.
+        const ordered = [...canonicalCells].sort(
+            (left, right) =>
+                left.rowIndex - right.rowIndex ||
+                left.colIndex - right.colIndex,
+        );
 
-            if (normalisedEnd <= normalisedStart) {
-                return [];
+        if (ordered.some(
+            (cell, index) => cell !== canonicalCells[index],
+        )) {
+            return null;
+        }
+
+        if (ordered.some((cell, index) =>
+            index > 0 &&
+            cell.rowIndex === ordered[index - 1].rowIndex &&
+            cell.colIndex === ordered[index - 1].colIndex
+        )) {
+            return null;
+        }
+
+        const domCells = Array.from(
+            tableElement.querySelectorAll<HTMLElement>(
+                "[data-table-id][data-cell-id]",
+            ),
+        );
+
+        if (canonicalCells.length !== domCells.length) {
+            return null;
+        }
+
+        const seen = new Set<string>();
+
+        for (const [index, cell] of canonicalCells.entries()) {
+            const element = domCells[index];
+
+            if (
+                !cell.cellId ||
+                seen.has(cell.cellId) ||
+                cell.tableId !== table.tableId ||
+                element.dataset.cellId !== cell.cellId ||
+                element.dataset.tableId !== table.tableId ||
+                element.dataset.pageNumber !== String(pageNumber) ||
+                element.closest("table") !== tableElement
+            ) {
+                return null;
             }
 
-            return [
-                {
-                    cell,
-                    start: normalisedStart,
-                    end: normalisedEnd,
-                },
-            ];
-        },
-    );
+            seen.add(cell.cellId);
+        }
+
+        const first = domCells.indexOf(startElement);
+        const last = domCells.indexOf(endElement);
+
+        if (first < 0 || last < first) {
+            return null;
+        }
+
+        const selected = canonicalCells.slice(first, last + 1);
+
+        for (const [index, cell] of selected.entries()) {
+            const element = domCells[first + index];
+
+            if (
+                !range.intersectsNode(element) ||
+                !hasExactSelectionSource(element, cell.text)
+            ) {
+                return null;
+            }
+        }
+
+        return selected;
+    } catch {
+        return null;
+    }
 }

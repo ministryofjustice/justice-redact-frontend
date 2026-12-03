@@ -25,6 +25,14 @@ import {
 } from "../../../app/review/redactionDecisionPersistence";
 
 import {
+    assertPersistedTextDecisionTargets,
+} from "../../../app/review/textOffsets";
+
+import {
+    loadReviewSearchPages,
+} from "../../../app/review/reviewDataCache";
+
+import {
     addNumberedImageArea,
 } from "../../../app/review/imageAreaNumbering";
 
@@ -133,9 +141,14 @@ export function useReviewDecisionPersistence(
     ] = useState<Record<number, PageStatus>>({});
 
     const [
-        hasLoadedPersistedDecisions,
-        setHasLoadedPersistedDecisions,
-    ] = useState(false);
+        loadedDecisionDocumentId,
+        setLoadedDecisionDocumentId,
+    ] = useState<string | null>(null);
+
+    const hasLoadedPersistedDecisions =
+        hasReviewData &&
+        documentId !== null &&
+        loadedDecisionDocumentId === documentId;
 
     const [decisionLoadError, setDecisionLoadError] = useState(false);
 
@@ -172,6 +185,8 @@ export function useReviewDecisionPersistence(
         const currentDocumentId = documentId;
         let isActive = true;
 
+        setLoadedDecisionDocumentId(null);
+
         async function loadPersistedDecisions() {
             try {
                 const persisted =
@@ -181,6 +196,34 @@ export function useReviewDecisionPersistence(
 
                 if (!isActive) {
                     return;
+                }
+
+                if (persisted.documentId !== currentDocumentId) {
+                    throw new Error(
+                        "Saved redaction document mismatch.",
+                    );
+                }
+
+                const hasTextDecisions = persisted.decisions.some(
+                    (decision) =>
+                        decision.kind === "text" ||
+                        decision.kind === "table_cell",
+                );
+
+                if (hasTextDecisions) {
+                    const sourcePages =
+                        await loadReviewSearchPages(
+                            currentDocumentId,
+                        );
+
+                    if (!isActive) {
+                        return;
+                    }
+
+                    assertPersistedTextDecisionTargets(
+                        persisted.decisions,
+                        sourcePages,
+                    );
                 }
 
                 const restored =
@@ -215,7 +258,7 @@ export function useReviewDecisionPersistence(
                     persisted.revision;
 
                 setDecisionLoadError(false);
-                setHasLoadedPersistedDecisions(true);
+                setLoadedDecisionDocumentId(currentDocumentId);
             } catch (error) {
                 if (!isActive) {
                     return;
@@ -226,6 +269,7 @@ export function useReviewDecisionPersistence(
                     error,
                 );
 
+                setLoadedDecisionDocumentId(null);
                 setDecisionLoadError(true);
             }
         }
@@ -247,15 +291,15 @@ export function useReviewDecisionPersistence(
                 throw new Error("Missing document ID.");
             }
 
-            const request =
-                buildApplyRedactionsRequest(
-                    documentId,
-                    selections,
-                    statuses,
-                    counters,
-                );
-
             try {
+                const request =
+                    buildApplyRedactionsRequest(
+                        documentId,
+                        selections,
+                        statuses,
+                        counters,
+                    );
+
                 const response =
                     await fetchJson<SaveRedactionDecisionsResponse>(
                         `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentId}/redaction-decisions`,
@@ -315,18 +359,31 @@ export function useReviewDecisionPersistence(
         if (
             !documentId ||
             !hasLoadedPersistedDecisions ||
+            decisionLoadError ||
             hasDecisionConflict
         ) {
             return;
         }
 
-        const currentRequest =
-            buildApplyRedactionsRequest(
+        let currentRequest: ReturnType<
+            typeof buildApplyRedactionsRequest
+        >;
+
+        try {
+            currentRequest = buildApplyRedactionsRequest(
                 documentId,
                 manualSelections,
                 pageStatuses,
                 imageAreaCounters,
             );
+        } catch {
+            setDecisionSaveError(
+                "Unable to save redaction decisions. " +
+                "One or more text redaction ranges are invalid.",
+            );
+
+            return;
+        }
 
         const currentDecisionState =
             JSON.stringify(currentRequest);
@@ -401,6 +458,7 @@ export function useReviewDecisionPersistence(
         pageStatuses,
         imageAreaCounters,
         hasLoadedPersistedDecisions,
+        decisionLoadError,
         hasDecisionConflict,
         lastSavedDecisionState,
         saveCurrentDecisions,
@@ -411,6 +469,12 @@ export function useReviewDecisionPersistence(
             selections: ManualDecision[],
             statuses: Record<number, PageStatus>,
         ): Promise<number> => {
+            if (!hasLoadedPersistedDecisions || decisionLoadError) {
+                throw new Error(
+                    "Saved redaction decisions could not be verified.",
+                );
+            }
+
             if (autosaveTimeoutRef.current) {
                 clearTimeout(
                     autosaveTimeoutRef.current,
@@ -441,7 +505,12 @@ export function useReviewDecisionPersistence(
 
             return response.revision;
         },
-        [saveCurrentDecisions, imageAreaCounters],
+        [
+            saveCurrentDecisions,
+            imageAreaCounters,
+            hasLoadedPersistedDecisions,
+            decisionLoadError,
+        ],
     );
 
     const clearDecisionSaveError =

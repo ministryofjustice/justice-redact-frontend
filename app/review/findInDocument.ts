@@ -1,3 +1,11 @@
+import { resolveSearchableContentOrder } from "./resolveSearchableContentOrder";
+import { buildTableRenderRows } from "./reviewTableTopology";
+
+import {
+    isUtf16Boundary,
+    isValidUtf16Range,
+    isWellFormedUtf16,
+} from "./textOffsets";
 import type { ReviewPageData } from "./types";
 import type { ContentRange } from "./contentRangeUtils";
 
@@ -128,28 +136,63 @@ export function mapOriginalOffsetToNormalisedOffset(
 function findOccurrences(sourceText: string, searchTerm: string) {
     const occurrences: Array<{ start: number; end: number }> = [];
 
-    const normalisedSource = sourceText.toLocaleLowerCase();
-    const normalisedSearchTerm = searchTerm.toLocaleLowerCase();
+    if (
+        !searchTerm ||
+        !isWellFormedUtf16(sourceText) ||
+        !isWellFormedUtf16(searchTerm)
+    ) {
+        return occurrences;
+    }
 
-    let searchFrom = 0;
+    // Escape regex metacharacters: Find in document
+    // remains a literal text search.
+    const escaped = searchTerm.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&",
+    );
 
-    while (searchFrom < normalisedSource.length) {
-        const start = normalisedSource.indexOf(
-            normalisedSearchTerm,
-            searchFrom
-        );
+    // Unicode-aware, locale-independent case matching.
+    // Match indices belong to the original source string.
+    const pattern = new RegExp(escaped, "giu");
 
-        if (start === -1) break;
+    let match: RegExpExecArray | null;
 
-        const end = start + normalisedSearchTerm.length;
+    while ((match = pattern.exec(sourceText)) !== null) {
+        const start = match.index;
+        const end = start + match[0].length;
 
-        occurrences.push({ start, end });
-
-        searchFrom = end;
+        if (isValidUtf16Range(sourceText, start, end)) {
+            occurrences.push({ start, end });
+        }
     }
 
     return occurrences;
 }
+
+function originalRangeEnd(
+    offsets: number[],
+    end: number,
+): number {
+    // A normalised space may represent multiple original
+    // whitespace characters. Retain the entire source range.
+    return offsets[end] ?? offsets[end - 1] + 1;
+}
+
+function safeDisplayBounds(
+    text: string,
+    start: number,
+    end: number,
+): { displayStart: number; displayEnd: number } {
+    return {
+        displayStart: isUtf16Boundary(text, start)
+            ? start
+            : start - 1,
+        displayEnd: isUtf16Boundary(text, end)
+            ? end
+            : end + 1,
+    };
+}
+
 
 function buildSearchableDocument(
     pages: ReviewPageData[]
@@ -249,7 +292,7 @@ function buildTextMatchSegments(
             chunk.normalisedOffsets[localStart];
 
         const originalEnd =
-            chunk.normalisedOffsets[localEnd - 1] + 1;
+            originalRangeEnd(chunk.normalisedOffsets, localEnd);
 
         return {
             kind: "text",
@@ -272,14 +315,13 @@ function buildTextDisplay(
     display: DisplayMatch;
     displaySegments: FindInDocumentDisplaySegment[];
 } {
-    const displayStart = Math.max(
-        0,
-        matchStart - contextLength
-    );
-
-    const displayEnd = Math.min(
-        searchableDocument.text.length,
-        matchEnd + contextLength
+    const { displayStart, displayEnd } = safeDisplayBounds(
+        searchableDocument.text,
+        Math.max(0, matchStart - contextLength),
+        Math.min(
+            searchableDocument.text.length,
+            matchEnd + contextLength,
+        ),
     );
 
     const displaySegments =
@@ -307,9 +349,7 @@ function buildTextDisplay(
                     ];
 
                 const originalEnd =
-                    chunk.normalisedOffsets[
-                    localEnd - 1
-                    ] + 1;
+                    originalRangeEnd(chunk.normalisedOffsets, localEnd);
 
                 return {
                     kind: "text" as const,
@@ -392,16 +432,13 @@ function buildTableDisplay(
             matchEnd
         );
 
-    const displayStart = Math.max(
-        0,
-        normalisedMatchStart -
-        contextLength
-    );
-
-    const displayEnd = Math.min(
-        normalised.text.length,
-        normalisedMatchEnd +
-        contextLength
+    const { displayStart, displayEnd } = safeDisplayBounds(
+        normalised.text,
+        Math.max(0, normalisedMatchStart - contextLength),
+        Math.min(
+            normalised.text.length,
+            normalisedMatchEnd + contextLength,
+        ),
     );
 
     const originalStart =
@@ -414,9 +451,7 @@ function buildTableDisplay(
 
     const originalEnd =
         displayEnd > displayStart
-            ? normalised.originalOffsets[
-            displayEnd - 1
-            ] + 1
+            ? originalRangeEnd(normalised.originalOffsets, displayEnd)
             : originalStart;
 
     return {
@@ -479,6 +514,19 @@ function buildPartialContentRangesFromFindResult(
         end: number;
     }
 ): ContentRange[] {
+
+    const matchedText = result.display.text.slice(
+        result.display.matchStart,
+        result.display.matchEnd,
+    );
+
+    if (!isValidUtf16Range(
+        matchedText,
+        selectedRange.start,
+        selectedRange.end,
+    )) {
+        return [];
+    }
 
     const firstTextSegment = result.segments.find(
         (segment) =>
@@ -590,7 +638,7 @@ function buildPartialContentRangesFromFindResult(
             chunk.normalisedOffsets[localOverlapStart];
 
         const originalEnd =
-            chunk.normalisedOffsets[localOverlapEnd - 1] + 1;
+            originalRangeEnd(chunk.normalisedOffsets, localOverlapEnd);
 
         return [
             {
@@ -628,7 +676,7 @@ export function buildPartialContentRanges(
     );
 }
 
-export function findInDocument(
+function findInDocumentLegacy(
     pages: ReviewPageData[],
     searchTerm: string
 ): FindInDocumentResult[] {
@@ -699,11 +747,26 @@ export function findInDocument(
         page.tables.forEach((table) => {
             table.rows.forEach((row) => {
                 row.cells.forEach((cell) => {
+                    const normalisedCell =
+                        normaliseWhitespaceForSearch(cell.text);
+
                     findOccurrences(
-                        cell.text,
+                        normalisedCell.text,
                         trimmedSearchTerm
                     ).forEach(
-                        ({ start, end }, occurrenceIndex) => {
+                        (match, occurrenceIndex) => {
+                            const start =
+                                normalisedCell.originalOffsets[match.start];
+
+                            const end = originalRangeEnd(
+                                normalisedCell.originalOffsets,
+                                match.end,
+                            );
+
+                            if (!isValidUtf16Range(cell.text, start, end)) {
+                                return;
+                            }
+
 
                             const {
                                 display,
@@ -760,6 +823,140 @@ export function findInDocument(
             });
         });
     });
+
+    return results;
+}
+
+/**
+ * Search canonical content in the same order as Review.
+ *
+ * Consecutive ordinary text items retain cross-item matching.
+ * Tables interrupt text runs and are searched independently.
+ */
+export function findInDocument(
+    pages: ReviewPageData[],
+    searchTerm: string,
+): FindInDocumentResult[] {
+    if (!normaliseWhitespaceForSearch(searchTerm).text) {
+        return [];
+    }
+
+    const sortedPages = [...pages].sort(
+        (a, b) => a.pageNumber - b.pageNumber,
+    );
+
+    const orderedPages = sortedPages.map(page => ({
+        page,
+        content: resolveSearchableContentOrder(page),
+    }));
+
+    // Preserve existing behaviour for entirely legacy documents.
+    if (orderedPages.every(entry => entry.content === null)) {
+        return findInDocumentLegacy(sortedPages, searchTerm);
+    }
+
+    if (orderedPages.some(entry => entry.content === null)) {
+        throw new Error("Incomplete canonical document search order.");
+    }
+
+    const pageNumbers = new Set<number>();
+
+    for (const { page } of orderedPages) {
+        if (
+            !Number.isSafeInteger(page.pageNumber) ||
+            page.pageNumber < 1 ||
+            pageNumbers.has(page.pageNumber)
+        ) {
+            throw new Error("Invalid canonical search page identity.");
+        }
+
+        pageNumbers.add(page.pageNumber);
+    }
+
+    const results: FindInDocumentResult[] = [];
+    let textRun: ReviewPageData[] = [];
+    let batchIndex = 0;
+
+    function appendResults(batchPages: ReviewPageData[]): void {
+        const matches = findInDocumentLegacy(
+            batchPages,
+            searchTerm,
+        );
+
+        const batch = batchIndex++;
+
+        results.push(...matches.map(match => ({
+            ...match,
+            id: `semantic-${batch}-${match.id}`,
+        })));
+    }
+
+    function flushTextRun(): void {
+        if (textRun.length === 0) {
+            return;
+        }
+
+        appendResults(textRun);
+        textRun = [];
+    }
+
+    let previousPageNumber: number | null = null;
+
+    for (const { page, content } of orderedPages) {
+        if (
+            previousPageNumber !== null &&
+            page.pageNumber !== previousPageNumber + 1
+        ) {
+            flushTextRun();
+        }
+
+        previousPageNumber = page.pageNumber;
+
+        if (content === null) {
+            throw new Error("Missing canonical search content.");
+        }
+
+        for (const node of content) {
+            if (node.kind === "text") {
+                const last = textRun[textRun.length - 1];
+
+                if (last?.pageNumber === page.pageNumber) {
+                    last.textItems.push(node.item);
+                } else {
+                    textRun.push({
+                        ...page,
+                        textItems: [node.item],
+                        tables: [],
+                        images: [],
+                    });
+                }
+
+                continue;
+            }
+
+            flushTextRun();
+
+            // Use precisely the same cell-anchor order
+            // as the semantic table renderer.
+            const rows = buildTableRenderRows(node.table).map(
+                ({ row, slots }) => ({
+                    ...row,
+                    cells: slots.flatMap(slot =>
+                        slot.kind === "cell" ? [slot.cell] : []
+                    ),
+                }),
+            );
+
+            appendResults([{
+                ...page,
+                textItems: [],
+                images: [],
+                tables: [{ ...node.table, rows }],
+            }]);
+        }
+    }
+
+    flushTextRun();
 
     return results;
 }

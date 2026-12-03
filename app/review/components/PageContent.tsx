@@ -1,3 +1,10 @@
+import { hasExactReviewTextSpans } from "../reviewTextSpans";
+import type { ReactNode } from "react";
+import {
+    resolveReviewLayout,
+    type ResolvedReviewLayoutNode,
+} from "../resolveReviewLayout";
+import { buildTableRenderRows } from "../reviewTableTopology";
 import { getSoftTextLineBreakOffsets } from "../textLineBreaks";
 import ImageRedactionFrame from "./ImageRedactionFrame";
 import {
@@ -16,6 +23,7 @@ import type {
     PageContentBlock,
     ReviewFinding,
     ReviewImage,
+    ReviewLayoutTextRole,
     ReviewPageData,
     ReviewTable,
     ReviewTableRow,
@@ -182,6 +190,45 @@ function associateImagesWithTableRows(
     };
 }
 
+function flattenSemanticBlocks(
+    nodes: ResolvedReviewLayoutNode[],
+): PageContentBlock[] {
+    const blocks: PageContentBlock[] = [];
+
+    for (const node of nodes) {
+        switch (node.kind) {
+            case "group":
+                blocks.push(...flattenSemanticBlocks(node.children));
+                break;
+            case "text":
+                blocks.push({
+                    kind: "text",
+                    item: node.item,
+                    y: node.item.bbox?.y0 ?? Number.POSITIVE_INFINITY,
+                });
+                break;
+            case "table":
+                blocks.push({
+                    kind: "table",
+                    table: node.table,
+                    y: node.table.bbox?.y0 ?? Number.POSITIVE_INFINITY,
+                });
+                break;
+            case "image":
+                blocks.push({
+                    kind: "image",
+                    image: node.image,
+                    y: node.image.bbox?.y0 ?? Number.POSITIVE_INFINITY,
+                });
+                break;
+        }
+    }
+
+    // The y field is retained for compatibility with the
+    // existing flat block type. Do not sort semantic blocks.
+    return blocks;
+}
+
 type TextualManualDecision =
     | ManualTextDecision
     | ManualTableCellDecision;
@@ -227,8 +274,13 @@ function getOrderedPageManualSelections(
             return;
         }
 
-        block.table.rows.forEach((row) => {
-            row.cells.forEach((cell) => {
+        buildTableRenderRows(block.table).forEach(({ slots }) => {
+            slots.forEach(slot => {
+                if (slot.kind !== "cell") {
+                    return;
+                }
+
+                const cell = slot.cell;
                 orderedSelections.push(
                     ...pageSelections
                         .filter(
@@ -326,22 +378,34 @@ export default function PageContent({
     onRemoveImageArea,
 }: PageContentProps) {
     const textFindings = findings.filter(
-        (finding) => finding.kind === "text" && !!finding.itemId
+        (finding) => finding.pageNumber === page.pageNumber && finding.kind === "text" && !!finding.itemId
     );
 
     const tableFindings = findings.filter(
-        (finding) => finding.kind === "table_cell" && !!finding.cellId
+        (finding) => finding.pageNumber === page.pageNumber && finding.kind === "table_cell" && !!finding.cellId
     );
+
+    const semanticNodes = page.layout == null
+        ? null
+        : resolveReviewLayout(page);
 
     const {
         imagesByRow,
         assignedImages,
-    } = associateImagesWithTableRows(
-        page.images ?? [],
-        page.tables ?? [],
-    );
+    } = semanticNodes === null
+        ? associateImagesWithTableRows(
+            page.images ?? [],
+            page.tables ?? [],
+        )
+        : {
+            imagesByRow: new Map<ReviewTableRow, ReviewImage[]>(),
+            assignedImages: new Set<ReviewImage>(),
+        };
 
-    const pageContentBlocks: PageContentBlock[] = [
+    const pageContentBlocks: PageContentBlock[] =
+        semanticNodes !== null
+            ? flattenSemanticBlocks(semanticNodes)
+            : [
         ...page.textItems.map((item) => ({
             kind: "text" as const,
             y: item.bbox?.y0 ?? Number.POSITIVE_INFINITY,
@@ -368,10 +432,13 @@ export default function PageContent({
             manualSelections
         );
 
-    return (
-        <div className="jr-review-page__content">
-            {pageContentBlocks.map((block, blockIndex) => {
-                if (block.kind === "text") {
+    function renderBlock(
+        block: PageContentBlock,
+        blockIndex: number | string,
+        textRole: ReviewLayoutTextRole = "paragraph",
+        headingLevel: number = 1,
+    ): ReactNode {
+        if (block.kind === "text") {
                     const item = block.item;
 
                     const suggestionsForItem = textFindings.filter(
@@ -385,6 +452,7 @@ export default function PageContent({
                         .filter(
                             (selection): selection is ManualTextDecision =>
                                 selection.kind === "text" &&
+                                selection.pageNumber === page.pageNumber &&
                                 selection.itemId === item.itemId
                         )
                         .map((selection) => {
@@ -408,11 +476,34 @@ export default function PageContent({
                             };
                         });
 
+                    const headingTags = [
+                        "h2", "h3", "h4", "h5", "h6",
+                    ] as const;
+
+                    const TextTag = textRole === "heading"
+                        ? headingTags[headingLevel - 1] ?? "h6"
+                        : "p";
+
+                    const textClassName = textRole === "heading"
+                        ? headingLevel === 1
+                            ? "govuk-heading-m"
+                            : "govuk-heading-s"
+                        : textRole === "label"
+                            ? "govuk-body govuk-!-font-weight-bold"
+                            : textRole === "caption"
+                                ? "govuk-body-s"
+                                : "govuk-body";
+
                     const sourceText = item.text;
 
                     const softLineBreakOffsets =
                         getSoftTextLineBreakOffsets(item);
-                    const pdfBoldRanges = getBoldRangesFromTextSpans(sourceText, item.textSpans);
+                    const pdfBoldRanges = getBoldRangesFromTextSpans(
+                        sourceText,
+                        hasExactReviewTextSpans(sourceText, item.textSpans)
+                            ? item.textSpans
+                            : undefined,
+                    );
                     const fallbackBoldRanges = getExactLineRanges(sourceText, "Case Note");
                     const boldRanges = [...pdfBoldRanges, ...fallbackBoldRanges];
 
@@ -430,7 +521,7 @@ export default function PageContent({
                             data-page-number={page.pageNumber}
                             data-item-id={item.itemId}
                         >
-                            <p className="govuk-body">
+                            <TextTag className={textClassName}>
                                 <span
                                     className="govuk-visually-hidden"
                                     data-selection-offset-ignore
@@ -440,7 +531,7 @@ export default function PageContent({
                                 </span>
 
                                 <span aria-hidden="true">
-                                    {item.textSpans?.length
+                                    {hasExactReviewTextSpans(sourceText, item.textSpans)
                                         ? renderStyledTextSegments(
                                             item.textSpans,
                                             suggestionsForItem,
@@ -456,7 +547,7 @@ export default function PageContent({
                                             boldRanges
                                         )}
                                 </span>
-                            </p>
+                            </TextTag>
                         </div>
                     );
                 }
@@ -475,7 +566,7 @@ export default function PageContent({
                         >
                             <table className="govuk-table govuk-table--small-text-until-tablet">
                                 <tbody className="govuk-table__body">
-                                    {table.rows.map((row) => {
+                                    {buildTableRenderRows(table).map(({ row, slots }) => {
                                         const rowImages = imagesByRow.get(row) ?? [];
 
                                         return (
@@ -514,7 +605,17 @@ export default function PageContent({
                                                     </td>
                                                 )}
 
-                                                {row.cells.map((cell) => {
+                                                {slots.map(slot => {
+                                                    if (slot.kind === "gap") {
+                                                        return (
+                                                            <td
+                                                                key={`gap-${slot.colIndex}`}
+                                                                className="govuk-table__cell"
+                                                            />
+                                                        );
+                                                    }
+
+                                                    const cell = slot.cell;
                                                     const suggestionsForCell = tableFindings.filter(
                                                         (finding) =>
                                                             finding.tableId === table.tableId &&
@@ -529,6 +630,7 @@ export default function PageContent({
                                                                 selection
                                                             ): selection is ManualTableCellDecision =>
                                                                 selection.kind === "table_cell" &&
+                                                                selection.pageNumber === page.pageNumber &&
                                                                 selection.tableId === table.tableId &&
                                                                 selection.cellId === cell.cellId
                                                         )
@@ -566,7 +668,7 @@ export default function PageContent({
                                                     );
 
                                                     const cellClassName = [
-                                                        cell.isNumeric
+                                                        semanticNodes === null && cell.isNumeric
                                                             ? "govuk-table__cell govuk-table__cell--numeric"
                                                             : "govuk-table__cell",
                                                         "redactable",
@@ -592,7 +694,7 @@ export default function PageContent({
                                                             </span>
 
                                                             <span aria-hidden="true">
-                                                                {cell.textSpans?.length
+                                                                {hasExactReviewTextSpans(sourceText, cell.textSpans)
                                                                     ? renderStyledTextSegments(
                                                                         cell.textSpans,
                                                                         suggestionsForCell,
@@ -614,7 +716,9 @@ export default function PageContent({
                                                         return (
                                                             <th
                                                                 key={cell.cellId}
-                                                                scope="col"
+                                                                rowSpan={cell.rowSpan ?? 1}
+                                                                colSpan={cell.colSpan ?? 1}
+                                                                scope={(cell.colSpan ?? 1) === 1 ? "col" : undefined}
                                                                 className={headerClassName}
                                                                 data-page-number={page.pageNumber}
                                                                 data-table-id={table.tableId}
@@ -628,6 +732,8 @@ export default function PageContent({
                                                     return (
                                                         <td
                                                             key={cell.cellId}
+                                                            rowSpan={cell.rowSpan ?? 1}
+                                                            colSpan={cell.colSpan ?? 1}
                                                             className={cellClassName}
                                                             data-page-number={page.pageNumber}
                                                             data-table-id={table.tableId}
@@ -649,7 +755,7 @@ export default function PageContent({
                 const image = block.image;
                 const manualForImage = manualSelections.some(
                     (selection) =>
-                        selection.kind === "image" && selection.imageId === image.imageId
+                        selection.kind === "image" && selection.pageNumber === page.pageNumber && selection.imageId === image.imageId
                 );
 
                 return (
@@ -677,7 +783,96 @@ export default function PageContent({
                         />
                     </div>
                 );
-            })}
+    }
+
+    function renderSemanticNode(
+        node: ResolvedReviewLayoutNode,
+        key: string,
+    ): ReactNode {
+        switch (node.kind) {
+            case "text":
+                return renderBlock(
+                    { kind: "text", item: node.item, y: 0 },
+                    key,
+                    node.role,
+                    node.headingLevel,
+                );
+
+            case "table":
+                return renderBlock(
+                    { kind: "table", table: node.table, y: 0 },
+                    key,
+                );
+
+            case "image":
+                return renderBlock(
+                    { kind: "image", image: node.image, y: 0 },
+                    key,
+                );
+
+            case "group": {
+                const children = node.children.map(
+                    (child, index) =>
+                        renderSemanticNode(child, `${key}-${index}`),
+                );
+
+                if (node.role === "field_group") {
+                    return (
+                        <dl
+                            key={key}
+                            className="jr-review-field-group govuk-!-margin-bottom-4"
+                        >
+                            <dt>{children[0]}</dt>
+                            <dd style={{ marginInlineStart: 0 }}>
+                                {children[1]}
+                            </dd>
+                        </dl>
+                    );
+                }
+
+                if (node.role === "list") {
+                    const ListTag = node.listStyle === "ordered"
+                        ? "ol"
+                        : "ul";
+
+                    return (
+                        <ListTag
+                            key={key}
+                            role="list"
+                            className="govuk-list"
+                            style={{ listStyle: "none", paddingInlineStart: 0 }}
+                        >
+                            {children}
+                        </ListTag>
+                    );
+                }
+
+                if (node.role === "list_item") {
+                    return <li key={key}>{children}</li>;
+                }
+
+                return (
+                    <div
+                        key={key}
+                        className={`jr-review-layout-${node.role}`}
+                    >
+                        {children}
+                    </div>
+                );
+            }
+        }
+    }
+
+    return (
+        <div className="jr-review-page__content">
+            {semanticNodes !== null
+                ? semanticNodes.map(
+                    (node, index) =>
+                        renderSemanticNode(node, `layout-${index}`),
+                )
+                : pageContentBlocks.map(
+                    (block, index) => renderBlock(block, index),
+                )}
         </div>
     );
 }
