@@ -1,4 +1,9 @@
+import {
+    restoreImageAreaNumbering,
+} from "./imageAreaNumbering";
+
 import type {
+    ImageAreaCounters,
     ManualDecision,
     PageStatus,
     PersistedRedactionDecision,
@@ -6,15 +11,25 @@ import type {
 
 export function buildReviewStateFromPersistedDecisions(
     documentId: string,
-    decisions: PersistedRedactionDecision[]
+    decisions: PersistedRedactionDecision[],
+    savedCounters?: ImageAreaCounters,
 ): {
     manualSelections: ManualDecision[];
     pageStatuses: Record<number, PageStatus>;
+    imageAreaCounters: ImageAreaCounters;
 } {
     const manualSelections: ManualDecision[] = [];
     const pageStatuses: Record<number, PageStatus> = {};
 
-    for (const decision of decisions) {
+    const {
+        numbersByIndex,
+        imageAreaCounters,
+    } = restoreImageAreaNumbering(
+        decisions,
+        savedCounters,
+    );
+
+    for (const [index, decision] of decisions.entries()) {
         if (decision.kind === "text") {
             manualSelections.push({
                 id: crypto.randomUUID(),
@@ -64,6 +79,29 @@ export function buildReviewStateFromPersistedDecisions(
             continue;
         }
 
+        if (decision.kind === "image_area") {
+            const areaNumber = numbersByIndex.get(index);
+
+            if (areaNumber === undefined) {
+                throw new Error(
+                    "Unable to restore image area number.",
+                );
+            }
+
+            manualSelections.push({
+                id: decision.areaId,
+                documentId,
+                kind: "image_area",
+                pageNumber: decision.pageNumber,
+                imageId: decision.imageId,
+                areaId: decision.areaId,
+                areaNumber,
+                rect: { ...decision.rect },
+            });
+
+            continue;
+        }
+
         pageStatuses[decision.pageNumber] =
             decision.action === "exempt"
                 ? "exempted"
@@ -73,5 +111,6 @@ export function buildReviewStateFromPersistedDecisions(
     return {
         manualSelections,
         pageStatuses,
+        imageAreaCounters,
     };
 }
