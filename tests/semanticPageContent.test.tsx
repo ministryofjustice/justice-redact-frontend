@@ -296,3 +296,200 @@ describe("horizontal semantic field rendering", () => {
         ).not.toBeNull();
     });
 });
+
+
+function combinedField(
+    id: string,
+    label: string,
+    value: string,
+    x: number,
+    y: number,
+    right: number,
+    displacedWhitespace = false,
+): ReviewTextItem {
+    const parts = [
+        {
+            text: label,
+            isBold: true,
+            bbox: {
+                x0: x,
+                y0: y,
+                x1: x + 40,
+                y1: y + 12,
+            },
+        },
+        {
+            text: "\n",
+            isBold: false,
+            bbox: null,
+        },
+        {
+            text: value,
+            isBold: false,
+            bbox: {
+                x0: x,
+                y0: y + 16,
+                x1: right,
+                y1: y + 28,
+            },
+        },
+    ];
+
+    if (displacedWhitespace) {
+        parts.push({
+            text: "\n ",
+            isBold: true,
+            bbox: {
+                x0: 72,
+                y0: y + 32,
+                x1: 76,
+                y1: y + 44,
+            },
+        });
+    }
+
+    let offset = 0;
+
+    const textSpans = parts.map(part => {
+        const start = offset;
+        offset += part.text.length;
+
+        return {
+            ...part,
+            start,
+            end: offset,
+            fontName: "Arial",
+            fontSize: 12,
+        };
+    });
+
+    const text = parts.map(part => part.text).join("");
+
+    return {
+        itemId: id,
+        text,
+        renderText: text,
+        textSpans,
+        bbox: {
+            x0: displacedWhitespace ? 72 : x,
+            y0: y,
+            x1: Math.max(x + 40, right),
+            y1: y + (displacedWhitespace ? 44 : 28),
+        },
+    };
+}
+
+function combinedFieldFixture(): ReviewPageData {
+    const items = [
+        combinedField(
+            "activity-1", "Activity", "Submitted",
+            77, 100, 205,
+        ),
+        combinedField(
+            "date-1", "Date", "13 April 2026",
+            361, 100, 508,
+        ),
+        combinedField(
+            "activity-2", "Activity", "Approved",
+            77, 150, 202,
+        ),
+        combinedField(
+            "date-2", "Date", "14 April 2026",
+            361, 150, 501, true,
+        ),
+    ];
+
+    return {
+        pageNumber: 2,
+        offsetEncoding: "utf16-v1",
+        textItems: items,
+        tables: [],
+        images: [],
+        layout: {
+            version: 1,
+            blocks: [0, 2].map(index => ({
+                kind: "group" as const,
+                role: "row" as const,
+                children: items.slice(index, index + 2).map(item => ({
+                    kind: "text" as const,
+                    role: "paragraph" as const,
+                    itemId: item.itemId,
+                })),
+            })),
+        },
+    };
+}
+
+describe("combined field row presentation", () => {
+    it("keeps repeated columns aligned despite displaced whitespace", () => {
+        const { container } = renderPage(combinedFieldFixture());
+
+        const rows = Array.from(
+            container.querySelectorAll<HTMLElement>(
+                ".jr-review-field-row",
+            ),
+        );
+
+        expect(rows).toHaveLength(2);
+
+        const widths = (row: HTMLElement) =>
+            Array.from(row.children).map(
+                child => (child as HTMLElement).style.flexGrow,
+            );
+
+        expect(widths(rows[0])).toEqual(widths(rows[1]));
+
+        expect(Number(widths(rows[0])[0])).toBeGreaterThan(
+            Number(widths(rows[0])[1]),
+        );
+    });
+
+    it("adds separators without creating new table redaction targets", () => {
+        const { container } = renderPage(combinedFieldFixture());
+
+        const rows = Array.from(
+            container.querySelectorAll<HTMLElement>(
+                ".jr-review-field-row",
+            ),
+        );
+
+        expect(rows).toHaveLength(2);
+
+        rows.forEach(row => {
+            expect(row.style.borderBottom).not.toBe("");
+        });
+
+        expect(
+            container.querySelectorAll("[data-item-id]"),
+        ).toHaveLength(4);
+
+        expect(
+            container.querySelectorAll("[data-cell-id]"),
+        ).toHaveLength(0);
+
+        expect(
+            container.querySelectorAll("table"),
+        ).toHaveLength(0);
+    });
+
+    it("retains identical original text identities and offsets in Preview", () => {
+        const page = combinedFieldFixture();
+        const original = JSON.stringify(page);
+
+        const { container } = renderPage(page, true);
+
+        const ids = Array.from(
+            container.querySelectorAll("[data-item-id]"),
+        ).map(node => node.getAttribute("data-item-id"));
+
+        expect(ids).toEqual(
+            page.textItems.map(item => item.itemId),
+        );
+
+        expect(
+            container.querySelectorAll(".jr-review-field-row"),
+        ).toHaveLength(2);
+
+        expect(JSON.stringify(page)).toBe(original);
+    });
+});

@@ -32,6 +32,104 @@ import type {
     ReviewTableRow,
 } from "../types";
 
+function meaningfulHorizontalBounds(
+    item: ReviewPageData["textItems"][number],
+) {
+    const original = item.bbox;
+
+    if (
+        !original ||
+        !Number.isFinite(original.x0) ||
+        !Number.isFinite(original.x1) ||
+        original.x1 <= original.x0
+    ) {
+        return null;
+    }
+
+    if (!hasExactReviewTextSpans(item.text, item.textSpans)) {
+        return original;
+    }
+
+    const spans = item.textSpans.filter(
+        span => span.text.trim() !== "",
+    );
+
+    if (spans.length === 0) {
+        return original;
+    }
+
+    let x0 = Infinity;
+    let x1 = -Infinity;
+
+    for (const span of spans) {
+        const bound = span.bbox;
+
+        if (
+            bound === null ||
+            !Number.isFinite(bound.x0) ||
+            !Number.isFinite(bound.x1) ||
+            bound.x1 <= bound.x0 ||
+            bound.x0 < original.x0 - 0.1 ||
+            bound.x1 > original.x1 + 0.1
+        ) {
+            return original;
+        }
+
+        x0 = Math.min(x0, bound.x0);
+        x1 = Math.max(x1, bound.x1);
+    }
+
+    return { x0, x1 };
+}
+
+/**
+ * Recognise combined label/value fields already grouped
+ * into a canonical row by the extraction layer.
+ */
+function isCombinedField(
+    node: ResolvedReviewLayoutNode,
+): boolean {
+    if (
+        node.kind !== "text" ||
+        (node.role !== "paragraph" && node.role !== "label")
+    ) {
+        return false;
+    }
+
+    const item = node.item;
+
+    if (!hasExactReviewTextSpans(item.text, item.textSpans)) {
+        return false;
+    }
+
+    const spans = item.textSpans.filter(
+        span => span.text.trim() !== "",
+    );
+
+    if (spans.length === 0 || !spans[0].isBold) {
+        return false;
+    }
+
+    const valueIndex = spans.findIndex(span => !span.isBold);
+
+    // A canonical label without a value remains valid.
+    if (valueIndex === -1) {
+        return node.role === "label";
+    }
+
+    if (valueIndex === 0) {
+        return false;
+    }
+
+    return (
+        spans.slice(valueIndex).every(span => !span.isBold) &&
+        item.text.slice(
+            spans[valueIndex - 1].end,
+            spans[valueIndex].start,
+        ).includes("\n")
+    );
+}
+
 type PageContentProps = {
     page: ReviewPageData;
     findings: ReviewFinding[];
@@ -129,7 +227,7 @@ function associateImagesWithTableRows(
             const overlap = Math.max(
                 0,
                 Math.min(bounds.y1, imageBox.y1) -
-                    Math.max(bounds.y0, imageBox.y0),
+                Math.max(bounds.y0, imageBox.y0),
             );
 
             const smallerHeight = Math.min(
@@ -396,14 +494,14 @@ export default function PageContent({
         imagesByRow,
         assignedImages,
     } = semanticNodes === null
-        ? associateImagesWithTableRows(
-            page.images ?? [],
-            page.tables ?? [],
-        )
-        : {
-            imagesByRow: new Map<ReviewTableRow, ReviewImage[]>(),
-            assignedImages: new Set<ReviewImage>(),
-        };
+            ? associateImagesWithTableRows(
+                page.images ?? [],
+                page.tables ?? [],
+            )
+            : {
+                imagesByRow: new Map<ReviewTableRow, ReviewImage[]>(),
+                assignedImages: new Set<ReviewImage>(),
+            };
 
     const semanticImagePlacement = semanticNodes !== null
         ? associateSemanticTableImages(
@@ -416,24 +514,24 @@ export default function PageContent({
         semanticNodes !== null
             ? flattenSemanticBlocks(semanticNodes)
             : [
-        ...page.textItems.map((item) => ({
-            kind: "text" as const,
-            y: item.bbox?.y0 ?? Number.POSITIVE_INFINITY,
-            item,
-        })),
-        ...(page.tables ?? []).map((table) => ({
-            kind: "table" as const,
-            y: table.bbox?.y0 ?? Number.POSITIVE_INFINITY,
-            table,
-        })),
-        ...(page.images ?? [])
-            .filter((image) => !assignedImages.has(image))
-            .map((image) => ({
-                kind: "image" as const,
-                y: image.bbox?.y0 ?? Number.POSITIVE_INFINITY,
-                image,
-            })),
-    ].sort((a, b) => a.y - b.y);
+                ...page.textItems.map((item) => ({
+                    kind: "text" as const,
+                    y: item.bbox?.y0 ?? Number.POSITIVE_INFINITY,
+                    item,
+                })),
+                ...(page.tables ?? []).map((table) => ({
+                    kind: "table" as const,
+                    y: table.bbox?.y0 ?? Number.POSITIVE_INFINITY,
+                    table,
+                })),
+                ...(page.images ?? [])
+                    .filter((image) => !assignedImages.has(image))
+                    .map((image) => ({
+                        kind: "image" as const,
+                        y: image.bbox?.y0 ?? Number.POSITIVE_INFINITY,
+                        image,
+                    })),
+            ].sort((a, b) => a.y - b.y);
 
     const orderedPageManualSelections =
         getOrderedPageManualSelections(
@@ -478,369 +576,377 @@ export default function PageContent({
         headingLevel: number = 1,
     ): ReactNode {
         if (block.kind === "text") {
-                    const item = block.item;
+            const item = block.item;
 
-                    const suggestionsForItem = textFindings.filter(
-                        (finding) =>
-                            finding.itemId === item.itemId &&
-                            typeof finding.entityStart === "number" &&
-                            typeof finding.entityEnd === "number"
+            const suggestionsForItem = textFindings.filter(
+                (finding) =>
+                    finding.itemId === item.itemId &&
+                    typeof finding.entityStart === "number" &&
+                    typeof finding.entityEnd === "number"
+            );
+
+            const manualForItem = manualSelections
+                .filter(
+                    (selection): selection is ManualTextDecision =>
+                        selection.kind === "text" &&
+                        selection.pageNumber === page.pageNumber &&
+                        selection.itemId === item.itemId
+                )
+                .map((selection) => {
+                    const {
+                        announceStart,
+                        announceEnd,
+                    } = getRedactionAnnouncementFlags(
+                        selection,
+                        orderedPageManualSelections,
+                        documentManualSelections
                     );
 
-                    const manualForItem = manualSelections
-                        .filter(
-                            (selection): selection is ManualTextDecision =>
-                                selection.kind === "text" &&
-                                selection.pageNumber === page.pageNumber &&
-                                selection.itemId === item.itemId
-                        )
-                        .map((selection) => {
-                            const {
-                                announceStart,
-                                announceEnd,
-                            } = getRedactionAnnouncementFlags(
-                                selection,
-                                orderedPageManualSelections,
-                                documentManualSelections
-                            );
+                    return {
+                        id: selection.id,
+                        start: selection.start,
+                        end: selection.end,
+                        redactionGroupId:
+                            selection.redactionGroupId,
+                        announceStart,
+                        announceEnd,
+                    };
+                });
 
-                            return {
-                                id: selection.id,
-                                start: selection.start,
-                                end: selection.end,
-                                redactionGroupId:
-                                    selection.redactionGroupId,
-                                announceStart,
-                                announceEnd,
-                            };
-                        });
+            const headingTags = [
+                "h2", "h3", "h4", "h5", "h6",
+            ] as const;
 
-                    const headingTags = [
-                        "h2", "h3", "h4", "h5", "h6",
-                    ] as const;
+            const TextTag = textRole === "heading"
+                ? headingTags[headingLevel - 1] ?? "h6"
+                : "p";
 
-                    const TextTag = textRole === "heading"
-                        ? headingTags[headingLevel - 1] ?? "h6"
-                        : "p";
+            const textClassName = textRole === "heading"
+                ? headingLevel === 1
+                    ? "govuk-heading-m"
+                    : "govuk-heading-s"
+                : textRole === "label"
+                    ? "govuk-body govuk-!-font-weight-bold"
+                    : textRole === "caption"
+                        ? "govuk-body-s"
+                        : "govuk-body";
 
-                    const textClassName = textRole === "heading"
-                        ? headingLevel === 1
-                            ? "govuk-heading-m"
-                            : "govuk-heading-s"
-                        : textRole === "label"
-                            ? "govuk-body govuk-!-font-weight-bold"
-                            : textRole === "caption"
-                                ? "govuk-body-s"
-                                : "govuk-body";
+            const sourceText = item.text;
 
-                    const sourceText = item.text;
+            const softLineBreakOffsets =
+                getSoftTextLineBreakOffsets(item);
+            const pdfBoldRanges = getBoldRangesFromTextSpans(
+                sourceText,
+                hasExactReviewTextSpans(sourceText, item.textSpans)
+                    ? item.textSpans
+                    : undefined,
+            );
+            const fallbackBoldRanges = getExactLineRanges(sourceText, "Case Note");
+            const boldRanges = [...pdfBoldRanges, ...fallbackBoldRanges];
 
-                    const softLineBreakOffsets =
-                        getSoftTextLineBreakOffsets(item);
-                    const pdfBoldRanges = getBoldRangesFromTextSpans(
-                        sourceText,
-                        hasExactReviewTextSpans(sourceText, item.textSpans)
-                            ? item.textSpans
-                            : undefined,
-                    );
-                    const fallbackBoldRanges = getExactLineRanges(sourceText, "Case Note");
-                    const boldRanges = [...pdfBoldRanges, ...fallbackBoldRanges];
+            const accessibleText = buildAccessibleReviewText(
+                sourceText,
+                suggestionsForItem,
+                manualForItem,
+                isPreviewMode
+            );
 
-                    const accessibleText = buildAccessibleReviewText(
-                        sourceText,
-                        suggestionsForItem,
-                        manualForItem,
-                        isPreviewMode
-                    );
-
-                    return (
-                        <div
-                            key={`text-${item.itemId}-${blockIndex}`}
-                            className="jr-review-block redactable"
-                            data-page-number={page.pageNumber}
-                            data-item-id={item.itemId}
+            return (
+                <div
+                    key={`text-${item.itemId}-${blockIndex}`}
+                    className="jr-review-block redactable"
+                    data-page-number={page.pageNumber}
+                    data-item-id={item.itemId}
+                >
+                    <TextTag className={textClassName}>
+                        <span
+                            className="govuk-visually-hidden"
+                            data-selection-offset-ignore
+                            aria-live="polite"
                         >
-                            <TextTag className={textClassName}>
-                                <span
-                                    className="govuk-visually-hidden"
-                                    data-selection-offset-ignore
-                                    aria-live="polite"
-                                >
-                                    {accessibleText}
-                                </span>
+                            {accessibleText}
+                        </span>
 
-                                <span aria-hidden="true">
-                                    {hasExactReviewTextSpans(sourceText, item.textSpans)
-                                        ? renderStyledTextSegments(
-                                            item.textSpans,
-                                            suggestionsForItem,
-                                            manualForItem,
-                                            isPreviewMode,
-                                            softLineBreakOffsets
-                                        )
-                                        : renderTextSegments(
-                                            sourceText,
-                                            suggestionsForItem,
-                                            manualForItem,
-                                            isPreviewMode,
-                                            boldRanges
-                                        )}
-                                </span>
-                            </TextTag>
-                        </div>
-                    );
-                }
+                        <span aria-hidden="true">
+                            {hasExactReviewTextSpans(sourceText, item.textSpans)
+                                ? renderStyledTextSegments(
+                                    item.textSpans,
+                                    suggestionsForItem,
+                                    manualForItem,
+                                    isPreviewMode,
+                                    softLineBreakOffsets
+                                )
+                                : renderTextSegments(
+                                    sourceText,
+                                    suggestionsForItem,
+                                    manualForItem,
+                                    isPreviewMode,
+                                    boldRanges
+                                )}
+                        </span>
+                    </TextTag>
+                </div>
+            );
+        }
 
-                if (block.kind === "table") {
-                    const table = block.table;
+        if (block.kind === "table") {
+            const table = block.table;
 
-                    const hasImageColumn = table.rows.some(
-                        row => imagesByRow.has(row),
-                    );
+            const hasImageColumn = table.rows.some(
+                row => imagesByRow.has(row),
+            );
 
-                    return (
-                        <div
-                            key={`table-${table.tableId}-${blockIndex}`}
-                            className="jr-review-table-wrapper"
-                        >
-                            <table className="govuk-table govuk-table--small-text-until-tablet">
-                                <tbody className="govuk-table__body">
-                                    {buildTableRenderRows(table).map(({ row, slots }) => {
-                                        const rowImages = imagesByRow.get(row) ?? [];
+            return (
+                <div
+                    key={`table-${table.tableId}-${blockIndex}`}
+                    className="jr-review-table-wrapper"
+                >
+                    <table className="govuk-table govuk-table--small-text-until-tablet">
+                        <tbody className="govuk-table__body">
+                            {buildTableRenderRows(table).map(({ row, slots }) => {
+                                const rowImages = imagesByRow.get(row) ?? [];
 
-                                        return (
-                                            <tr
-                                                key={`${table.tableId}-${row.rowIndex}`}
-                                                className="govuk-table__row"
-                                            >
-                                                {hasImageColumn && (
-                                                    <td className="govuk-table__cell jr-review-table-images">
-                                                        {rowImages.map(rowImage => (
-                                                            <ImageRedactionFrame
-                                                                key={rowImage.imageId}
-                                                                image={rowImage}
-                                                                pageNumber={page.pageNumber}
-                                                                imageNumber={rowImage.imageNumber}
-                                                                isPreviewMode={isPreviewMode}
-                                                                isRedactMode={isRedactMode && !isReadOnly}
-                                                                isManuallyRedacted={manualSelections.some(
-                                                                    selection =>
-                                                                        selection.kind === "image" &&
-                                                                        selection.pageNumber === page.pageNumber &&
-                                                                        selection.imageId === rowImage.imageId,
-                                                                )}
-                                                                areas={manualSelections.filter(
-                                                                    (selection): selection is ManualImageAreaDecision =>
-                                                                        selection.kind === "image_area" &&
-                                                                        selection.pageNumber === page.pageNumber &&
-                                                                        selection.imageId === rowImage.imageId,
-                                                                )}
-                                                                showButton={!isReadOnly}
-                                                                onToggle={onToggleImageRedaction}
-                                                                onAddArea={onAddImageArea}
-                                                                onRemoveArea={onRemoveImageArea}
-                                                            />
-                                                        ))}
-                                                    </td>
-                                                )}
-
-                                                {slots.map(slot => {
-                                                    if (slot.kind === "gap") {
-                                                        return (
-                                                            <td
-                                                                key={`gap-${slot.colIndex}`}
-                                                                className="govuk-table__cell"
-                                                            />
-                                                        );
-                                                    }
-
-                                                    const cell = slot.cell;
-                                                    const cellImages =
-                                                        semanticImagePlacement
-                                                            ?.imagesByCell.get(cell) ?? [];
-
-                                                    const suggestionsForCell = tableFindings.filter(
-                                                        (finding) =>
-                                                            finding.tableId === table.tableId &&
-                                                            finding.cellId === cell.cellId &&
-                                                            typeof finding.entityStart === "number" &&
-                                                            typeof finding.entityEnd === "number"
-                                                    );
-
-                                                    const manualForCell = manualSelections
-                                                        .filter(
-                                                            (
-                                                                selection
-                                                            ): selection is ManualTableCellDecision =>
-                                                                selection.kind === "table_cell" &&
+                                return (
+                                    <tr
+                                        key={`${table.tableId}-${row.rowIndex}`}
+                                        className="govuk-table__row"
+                                    >
+                                        {hasImageColumn && (
+                                            <td className="govuk-table__cell jr-review-table-images">
+                                                {rowImages.map(rowImage => (
+                                                    <ImageRedactionFrame
+                                                        key={rowImage.imageId}
+                                                        image={rowImage}
+                                                        pageNumber={page.pageNumber}
+                                                        imageNumber={rowImage.imageNumber}
+                                                        isPreviewMode={isPreviewMode}
+                                                        isRedactMode={isRedactMode && !isReadOnly}
+                                                        isManuallyRedacted={manualSelections.some(
+                                                            selection =>
+                                                                selection.kind === "image" &&
                                                                 selection.pageNumber === page.pageNumber &&
-                                                                selection.tableId === table.tableId &&
-                                                                selection.cellId === cell.cellId
-                                                        )
-                                                        .map((selection) => {
-                                                            const {
-                                                                announceStart,
-                                                                announceEnd,
-                                                            } = getRedactionAnnouncementFlags(
-                                                                selection,
-                                                                orderedPageManualSelections,
-                                                                documentManualSelections
-                                                            );
+                                                                selection.imageId === rowImage.imageId,
+                                                        )}
+                                                        areas={manualSelections.filter(
+                                                            (selection): selection is ManualImageAreaDecision =>
+                                                                selection.kind === "image_area" &&
+                                                                selection.pageNumber === page.pageNumber &&
+                                                                selection.imageId === rowImage.imageId,
+                                                        )}
+                                                        showButton={!isReadOnly}
+                                                        onToggle={onToggleImageRedaction}
+                                                        onAddArea={onAddImageArea}
+                                                        onRemoveArea={onRemoveImageArea}
+                                                    />
+                                                ))}
+                                            </td>
+                                        )}
 
-                                                            return {
-                                                                id: selection.id,
-                                                                start: selection.start,
-                                                                end: selection.end,
-                                                                redactionGroupId:
-                                                                    selection.redactionGroupId,
-                                                                announceStart,
-                                                                announceEnd,
-                                                            };
-                                                        });
+                                        {slots.map(slot => {
+                                            if (slot.kind === "gap") {
+                                                return (
+                                                    <td
+                                                        key={`gap-${slot.colIndex}`}
+                                                        className="govuk-table__cell"
+                                                    />
+                                                );
+                                            }
 
-                                                    const isManuallyRedacted = manualForCell.length > 0;
-                                                    const hasSuggestion = suggestionsForCell.length > 0;
-                                                    const sourceText = cell.text;
-                                                    const boldRanges: Array<{ start: number; end: number }> = [];
+                                            const cell = slot.cell;
+                                            const cellImages =
+                                                semanticImagePlacement
+                                                    ?.imagesByCell.get(cell) ?? [];
 
-                                                    const accessibleText = buildAccessibleReviewText(
-                                                        sourceText,
-                                                        suggestionsForCell,
-                                                        manualForCell,
-                                                        isPreviewMode
+                                            const suggestionsForCell = tableFindings.filter(
+                                                (finding) =>
+                                                    finding.tableId === table.tableId &&
+                                                    finding.cellId === cell.cellId &&
+                                                    typeof finding.entityStart === "number" &&
+                                                    typeof finding.entityEnd === "number"
+                                            );
+
+                                            const manualForCell = manualSelections
+                                                .filter(
+                                                    (
+                                                        selection
+                                                    ): selection is ManualTableCellDecision =>
+                                                        selection.kind === "table_cell" &&
+                                                        selection.pageNumber === page.pageNumber &&
+                                                        selection.tableId === table.tableId &&
+                                                        selection.cellId === cell.cellId
+                                                )
+                                                .map((selection) => {
+                                                    const {
+                                                        announceStart,
+                                                        announceEnd,
+                                                    } = getRedactionAnnouncementFlags(
+                                                        selection,
+                                                        orderedPageManualSelections,
+                                                        documentManualSelections
                                                     );
 
-                                                    const cellClassName = [
-                                                        semanticNodes === null && cell.isNumeric
-                                                            ? "govuk-table__cell govuk-table__cell--numeric"
-                                                            : "govuk-table__cell",
-                                                        "redactable",
-                                                        cellImages.length > 0
-                                                            ? "jr-review-table-images"
-                                                            : "",
-                                                        hasSuggestion ? "jr-table-cell--has-suggestion" : "",
-                                                        isManuallyRedacted ? "jr-table-cell--manual-redaction" : "",
-                                                    ]
-                                                        .join(" ")
-                                                        .trim();
+                                                    return {
+                                                        id: selection.id,
+                                                        start: selection.start,
+                                                        end: selection.end,
+                                                        redactionGroupId:
+                                                            selection.redactionGroupId,
+                                                        announceStart,
+                                                        announceEnd,
+                                                    };
+                                                });
 
-                                                    const headerClassName = cellClassName.replace(
-                                                        "govuk-table__cell",
-                                                        "govuk-table__header"
-                                                    );
+                                            const isManuallyRedacted = manualForCell.length > 0;
+                                            const hasSuggestion = suggestionsForCell.length > 0;
+                                            const sourceText = cell.text;
+                                            const boldRanges: Array<{ start: number; end: number }> = [];
 
-                                                    const content = (
-                                                        <span className="jr-table-cell-text" style={{ whiteSpace: "pre-line" }}>
-                                                            <span
-                                                                className="govuk-visually-hidden"
-                                                                data-selection-offset-ignore
-                                                                aria-live="polite"
-                                                            >
-                                                                {accessibleText}
-                                                            </span>
+                                            const accessibleText = buildAccessibleReviewText(
+                                                sourceText,
+                                                suggestionsForCell,
+                                                manualForCell,
+                                                isPreviewMode
+                                            );
 
-                                                            <span aria-hidden="true">
-                                                                {hasExactReviewTextSpans(sourceText, cell.textSpans)
-                                                                    ? renderStyledTextSegments(
-                                                                        cell.textSpans,
-                                                                        suggestionsForCell,
-                                                                        manualForCell,
-                                                                        isPreviewMode
-                                                                    )
-                                                                    : renderTextSegments(
-                                                                        sourceText,
-                                                                        suggestionsForCell,
-                                                                        manualForCell,
-                                                                        isPreviewMode,
-                                                                        boldRanges
-                                                                    )}
-                                                            </span>
-                                                        </span>
-                                                    );
+                                            const cellClassName = [
+                                                semanticNodes === null && cell.isNumeric
+                                                    ? "govuk-table__cell govuk-table__cell--numeric"
+                                                    : "govuk-table__cell",
+                                                "redactable",
+                                                cellImages.length > 0
+                                                    ? "jr-review-table-images"
+                                                    : "",
+                                                hasSuggestion ? "jr-table-cell--has-suggestion" : "",
+                                                isManuallyRedacted ? "jr-table-cell--manual-redaction" : "",
+                                            ]
+                                                .join(" ")
+                                                .trim();
 
-                                                    if (
-                                                        cell.isHeader &&
-                                                        cellImages.length === 0
-                                                    ) {
-                                                        return (
-                                                            <th
-                                                                key={cell.cellId}
-                                                                rowSpan={cell.rowSpan ?? 1}
-                                                                colSpan={cell.colSpan ?? 1}
-                                                                scope={(cell.colSpan ?? 1) === 1 ? "col" : undefined}
-                                                                className={headerClassName}
-                                                                data-page-number={page.pageNumber}
-                                                                data-table-id={table.tableId}
-                                                                data-cell-id={cell.cellId}
-                                                            >
-                                                                {content}
-                                                            </th>
-                                                        );
-                                                    }
+                                            const headerClassName = cellClassName.replace(
+                                                "govuk-table__cell",
+                                                "govuk-table__header"
+                                            );
 
-                                                    return (
-                                                        <td
-                                                            key={cell.cellId}
-                                                            rowSpan={cell.rowSpan ?? 1}
-                                                            colSpan={cell.colSpan ?? 1}
-                                                            className={cellClassName}
-                                                            data-page-number={page.pageNumber}
-                                                            data-table-id={table.tableId}
-                                                            data-cell-id={cell.cellId}
-                                                        >
-                                                            {content}
-                                                            {cellImages.length > 0 && (
-                                                                <div
-                                                                    className="jr-review-table-cell-images"
-                                                                    data-selection-offset-ignore
-                                                                >
-                                                                    {cellImages.map(renderEmbeddedImage)}
-                                                                </div>
+                                            const content = (
+                                                <span className="jr-table-cell-text" style={{ whiteSpace: "pre-line" }}>
+                                                    <span
+                                                        className="govuk-visually-hidden"
+                                                        data-selection-offset-ignore
+                                                        aria-live="polite"
+                                                    >
+                                                        {accessibleText}
+                                                    </span>
+
+                                                    <span aria-hidden="true">
+                                                        {hasExactReviewTextSpans(sourceText, cell.textSpans)
+                                                            ? renderStyledTextSegments(
+                                                                cell.textSpans,
+                                                                suggestionsForCell,
+                                                                manualForCell,
+                                                                isPreviewMode
+                                                            )
+                                                            : renderTextSegments(
+                                                                sourceText,
+                                                                suggestionsForCell,
+                                                                manualForCell,
+                                                                isPreviewMode,
+                                                                boldRanges
                                                             )}
-                                                        </td>
-                                                    );
-                                                })}
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
-                    );
-                }
+                                                    </span>
+                                                </span>
+                                            );
 
-                const image = block.image;
-                const manualForImage = manualSelections.some(
-                    (selection) =>
-                        selection.kind === "image" && selection.pageNumber === page.pageNumber && selection.imageId === image.imageId
-                );
+                                            if (
+                                                cell.isHeader &&
+                                                cellImages.length === 0
+                                            ) {
+                                                return (
+                                                    <th
+                                                        key={cell.cellId}
+                                                        rowSpan={cell.rowSpan ?? 1}
+                                                        colSpan={cell.colSpan ?? 1}
+                                                        scope={(cell.colSpan ?? 1) === 1 ? "col" : undefined}
+                                                        className={headerClassName}
+                                                        data-page-number={page.pageNumber}
+                                                        data-table-id={table.tableId}
+                                                        data-cell-id={cell.cellId}
+                                                    >
+                                                        {content}
+                                                    </th>
+                                                );
+                                            }
 
-                return (
-                    <div
-                        key={`image-${image.imageId}-${blockIndex}`}
-                        className="jr-review-image-wrapper govuk-!-margin-top-6"
-                    >
-                        <ImageRedactionFrame
-                            image={image}
-                            pageNumber={page.pageNumber}
-                            imageNumber={image.imageNumber}
-                            isPreviewMode={isPreviewMode}
-                            isRedactMode={isRedactMode && !isReadOnly}
-                            isManuallyRedacted={manualForImage}
-                            areas={manualSelections.filter(
-                                (selection): selection is ManualImageAreaDecision =>
-                                    selection.kind === "image_area" &&
-                                    selection.pageNumber === page.pageNumber &&
-                                    selection.imageId === image.imageId
-                            )}
-                            showButton={!isReadOnly}
-                            onToggle={onToggleImageRedaction}
-                            onAddArea={onAddImageArea}
-                            onRemoveArea={onRemoveImageArea}
-                        />
-                    </div>
-                );
+                                            return (
+                                                <td
+                                                    key={cell.cellId}
+                                                    rowSpan={cell.rowSpan ?? 1}
+                                                    colSpan={cell.colSpan ?? 1}
+                                                    className={cellClassName}
+                                                    data-page-number={page.pageNumber}
+                                                    data-table-id={table.tableId}
+                                                    data-cell-id={cell.cellId}
+                                                >
+                                                    {content}
+                                                    {cellImages.length > 0 && (
+                                                        <div
+                                                            className="jr-review-table-cell-images"
+                                                            data-selection-offset-ignore
+                                                        >
+                                                            {cellImages.map(renderEmbeddedImage)}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            );
+        }
+
+        const image = block.image;
+        const manualForImage = manualSelections.some(
+            (selection) =>
+                selection.kind === "image" && selection.pageNumber === page.pageNumber && selection.imageId === image.imageId
+        );
+
+        return (
+            <div
+                key={`image-${image.imageId}-${blockIndex}`}
+                className="jr-review-image-wrapper govuk-!-margin-top-6"
+            >
+                <ImageRedactionFrame
+                    image={image}
+                    pageNumber={page.pageNumber}
+                    imageNumber={image.imageNumber}
+                    isPreviewMode={isPreviewMode}
+                    isRedactMode={isRedactMode && !isReadOnly}
+                    isManuallyRedacted={manualForImage}
+                    areas={manualSelections.filter(
+                        (selection): selection is ManualImageAreaDecision =>
+                            selection.kind === "image_area" &&
+                            selection.pageNumber === page.pageNumber &&
+                            selection.imageId === image.imageId
+                    )}
+                    showButton={!isReadOnly}
+                    onToggle={onToggleImageRedaction}
+                    onAddArea={onAddImageArea}
+                    onRemoveArea={onRemoveImageArea}
+                />
+            </div>
+        );
     }
+
+    const pageContentRight = page.textItems.reduce(
+        (right, item) => Math.max(
+            right,
+            meaningfulHorizontalBounds(item)?.x1 ?? 0,
+        ),
+        0,
+    );
 
     function renderSemanticNode(
         node: ResolvedReviewLayoutNode,
@@ -890,6 +996,11 @@ export default function PageContent({
                             ? "16rem"
                             : "8rem";
 
+                    const combinedFieldRow =
+                        node.role === "row" &&
+                        node.children.length >= 2 &&
+                        node.children.every(isCombinedField);
+
                     type HorizontalBounds = {
                         x0: number;
                         x1: number;
@@ -899,7 +1010,9 @@ export default function PageContent({
                         child: ResolvedReviewLayoutNode,
                     ): HorizontalBounds | null {
                         if (child.kind === "text") {
-                            const bounds = child.item.bbox;
+                            const bounds = combinedFieldRow
+                                ? meaningfulHorizontalBounds(child.item)
+                                : child.item.bbox;
 
                             if (
                                 !bounds ||
@@ -948,6 +1061,7 @@ export default function PageContent({
                     );
 
                     let weights = node.children.map(() => 1);
+                    let structuredFieldRow = false;
 
                     if (
                         bounds.every(
@@ -964,7 +1078,14 @@ export default function PageContent({
                             (value, index) =>
                                 index + 1 < bounds.length
                                     ? bounds[index + 1].x0 - value.x0
-                                    : value.x1 - value.x0,
+                                    : (
+                                        combinedFieldRow
+                                            ? Math.max(
+                                                pageContentRight,
+                                                value.x1,
+                                            )
+                                            : value.x1
+                                    ) - value.x0,
                         );
 
                         const minimumWidth = Math.min(...widths);
@@ -973,9 +1094,12 @@ export default function PageContent({
                             // Approximate the original relative
                             // widths without allowing a narrow
                             // source field to dominate the UI.
+                            structuredFieldRow = combinedFieldRow;
+
                             weights = widths.map(
-                                width =>
-                                    Math.min(
+                                width => combinedFieldRow
+                                    ? width / minimumWidth
+                                    : Math.min(
                                         3,
                                         width / minimumWidth,
                                     ),
@@ -986,13 +1110,23 @@ export default function PageContent({
                     return (
                         <div
                             key={key}
-                            className="jr-review-horizontal-layout"
+                            className={
+                                structuredFieldRow
+                                    ? "jr-review-horizontal-layout jr-review-field-row"
+                                    : "jr-review-horizontal-layout"
+                            }
                             data-layout-role={node.role}
                             style={{
                                 display: "flex",
                                 flexWrap: "wrap",
                                 alignItems: "flex-start",
                                 gap: "1rem",
+                                borderBottom: structuredFieldRow
+                                    ? "1px solid #b1b4b6"
+                                    : undefined,
+                                marginBottom: structuredFieldRow
+                                    ? "1rem"
+                                    : undefined,
                                 width: "100%",
                                 minWidth: 0,
                             }}
