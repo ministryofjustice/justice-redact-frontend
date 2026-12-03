@@ -5,6 +5,9 @@ import {
     type ResolvedReviewLayoutNode,
 } from "../resolveReviewLayout";
 import { buildTableRenderRows } from "../reviewTableTopology";
+import {
+    associateSemanticTableImages,
+} from "../reviewTableImagePlacement";
 import { getSoftTextLineBreakOffsets } from "../textLineBreaks";
 import ImageRedactionFrame from "./ImageRedactionFrame";
 import {
@@ -402,6 +405,13 @@ export default function PageContent({
             assignedImages: new Set<ReviewImage>(),
         };
 
+    const semanticImagePlacement = semanticNodes !== null
+        ? associateSemanticTableImages(
+            semanticNodes,
+            page.tables,
+        )
+        : null;
+
     const pageContentBlocks: PageContentBlock[] =
         semanticNodes !== null
             ? flattenSemanticBlocks(semanticNodes)
@@ -431,6 +441,35 @@ export default function PageContent({
             pageContentBlocks,
             manualSelections
         );
+
+    function renderEmbeddedImage(image: ReviewImage) {
+        return (
+            <ImageRedactionFrame
+                key={image.imageId}
+                image={image}
+                pageNumber={page.pageNumber}
+                imageNumber={image.imageNumber}
+                isPreviewMode={isPreviewMode}
+                isRedactMode={isRedactMode && !isReadOnly}
+                isManuallyRedacted={manualSelections.some(
+                    selection =>
+                        selection.kind === "image" &&
+                        selection.pageNumber === page.pageNumber &&
+                        selection.imageId === image.imageId
+                )}
+                areas={manualSelections.filter(
+                    (selection): selection is ManualImageAreaDecision =>
+                        selection.kind === "image_area" &&
+                        selection.pageNumber === page.pageNumber &&
+                        selection.imageId === image.imageId
+                )}
+                showButton={!isReadOnly}
+                onToggle={onToggleImageRedaction}
+                onAddArea={onAddImageArea}
+                onRemoveArea={onRemoveImageArea}
+            />
+        );
+    }
 
     function renderBlock(
         block: PageContentBlock,
@@ -616,6 +655,10 @@ export default function PageContent({
                                                     }
 
                                                     const cell = slot.cell;
+                                                    const cellImages =
+                                                        semanticImagePlacement
+                                                            ?.imagesByCell.get(cell) ?? [];
+
                                                     const suggestionsForCell = tableFindings.filter(
                                                         (finding) =>
                                                             finding.tableId === table.tableId &&
@@ -672,6 +715,9 @@ export default function PageContent({
                                                             ? "govuk-table__cell govuk-table__cell--numeric"
                                                             : "govuk-table__cell",
                                                         "redactable",
+                                                        cellImages.length > 0
+                                                            ? "jr-review-table-images"
+                                                            : "",
                                                         hasSuggestion ? "jr-table-cell--has-suggestion" : "",
                                                         isManuallyRedacted ? "jr-table-cell--manual-redaction" : "",
                                                     ]
@@ -712,7 +758,10 @@ export default function PageContent({
                                                         </span>
                                                     );
 
-                                                    if (cell.isHeader) {
+                                                    if (
+                                                        cell.isHeader &&
+                                                        cellImages.length === 0
+                                                    ) {
                                                         return (
                                                             <th
                                                                 key={cell.cellId}
@@ -740,6 +789,14 @@ export default function PageContent({
                                                             data-cell-id={cell.cellId}
                                                         >
                                                             {content}
+                                                            {cellImages.length > 0 && (
+                                                                <div
+                                                                    className="jr-review-table-cell-images"
+                                                                    data-selection-offset-ignore
+                                                                >
+                                                                    {cellImages.map(renderEmbeddedImage)}
+                                                                </div>
+                                                            )}
                                                         </td>
                                                     );
                                                 })}
@@ -805,6 +862,14 @@ export default function PageContent({
                 );
 
             case "image":
+                if (
+                    semanticImagePlacement
+                        ?.assignedImageIds.has(node.image.imageId)
+                ) {
+                    // Already rendered in its verified cell.
+                    return null;
+                }
+
                 return renderBlock(
                     { kind: "image", image: node.image, y: 0 },
                     key,
