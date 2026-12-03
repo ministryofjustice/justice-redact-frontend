@@ -173,3 +173,126 @@ describe("semantic PageContent", () => {
         expect(container.querySelectorAll("[data-cell-id]")).toHaveLength(1);
     });
 });
+
+function horizontalFixture(): ReviewPageData {
+    return {
+        pageNumber: 1,
+        offsetEncoding: "utf16-v1",
+        textItems: [
+            textItem("right-value", "Visitor request"),
+            textItem("left-label", "Status"),
+            textItem("right-label", "Application Type"),
+            textItem("left-value", "DECLINED"),
+        ],
+        tables: [],
+        images: [],
+        layout: {
+            version: 1,
+            blocks: [{
+                kind: "group",
+                role: "row",
+                children: [
+                    {
+                        kind: "group",
+                        role: "field_group",
+                        children: [
+                            {
+                                kind: "text",
+                                itemId: "left-label",
+                                role: "label",
+                            },
+                            {
+                                kind: "text",
+                                itemId: "left-value",
+                                role: "value",
+                            },
+                        ],
+                    },
+                    {
+                        kind: "group",
+                        role: "field_group",
+                        children: [
+                            {
+                                kind: "text",
+                                itemId: "right-label",
+                                role: "label",
+                            },
+                            {
+                                kind: "text",
+                                itemId: "right-value",
+                                role: "value",
+                            },
+                        ],
+                    },
+                ],
+            }],
+        },
+    };
+}
+
+describe("horizontal semantic field rendering", () => {
+    it("preserves field associations and canonical reading order", () => {
+        const { container } = renderPage(horizontalFixture());
+
+        const row = container.querySelector(
+            '[data-layout-role="row"]',
+        );
+
+        expect(row).not.toBeNull();
+
+        const tracks = row!.querySelectorAll(
+            ".jr-review-horizontal-track",
+        );
+
+        expect(tracks).toHaveLength(2);
+
+        expect(
+            Array.from(tracks).map(track =>
+                Array.from(
+                    track.querySelectorAll("[data-item-id]"),
+                ).map(target =>
+                    target.getAttribute("data-item-id"),
+                ),
+            ),
+        ).toEqual([
+            ["left-label", "left-value"],
+            ["right-label", "right-value"],
+        ]);
+
+        expect(
+            tracks[0].querySelector(
+                'dt [data-item-id="left-label"]',
+            ),
+        ).not.toBeNull();
+
+        expect(
+            tracks[0].querySelector(
+                'dd [data-item-id="left-value"]',
+            ),
+        ).not.toBeNull();
+    });
+
+    it("preserves horizontal canonical targets in Preview mode", () => {
+        const { container } = renderPage(
+            horizontalFixture(),
+            true,
+        );
+
+        expect(
+            Array.from(
+                container.querySelectorAll("[data-item-id]"),
+            ).map(target =>
+                target.getAttribute("data-item-id"),
+            ),
+        ).toEqual([
+            "left-label",
+            "left-value",
+            "right-label",
+            "right-value",
+        ]);
+
+        expect(
+            container.querySelector('[data-layout-role="row"]'),
+        ).not.toBeNull();
+    });
+});

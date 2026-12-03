@@ -816,6 +816,141 @@ export default function PageContent({
                         renderSemanticNode(child, `${key}-${index}`),
                 );
 
+                if (
+                    node.role === "row" ||
+                    node.role === "columns"
+                ) {
+                    const minimumColumnWidth =
+                        node.role === "columns"
+                            ? "16rem"
+                            : "8rem";
+
+                    type HorizontalBounds = {
+                        x0: number;
+                        x1: number;
+                    };
+
+                    function horizontalBounds(
+                        child: ResolvedReviewLayoutNode,
+                    ): HorizontalBounds | null {
+                        if (child.kind === "text") {
+                            const bounds = child.item.bbox;
+
+                            if (
+                                !bounds ||
+                                !Number.isFinite(bounds.x0) ||
+                                !Number.isFinite(bounds.x1) ||
+                                bounds.x1 <= bounds.x0
+                            ) {
+                                return null;
+                            }
+
+                            return {
+                                x0: bounds.x0,
+                                x1: bounds.x1,
+                            };
+                        }
+
+                        if (child.kind !== "group") {
+                            return null;
+                        }
+
+                        const bounds = child.children.map(
+                            horizontalBounds,
+                        );
+
+                        if (
+                            !bounds.every(
+                                (value): value is HorizontalBounds =>
+                                    value !== null,
+                            )
+                        ) {
+                            return null;
+                        }
+
+                        return {
+                            x0: Math.min(
+                                ...bounds.map(value => value.x0),
+                            ),
+                            x1: Math.max(
+                                ...bounds.map(value => value.x1),
+                            ),
+                        };
+                    }
+
+                    const bounds = node.children.map(
+                        horizontalBounds,
+                    );
+
+                    let weights = node.children.map(() => 1);
+
+                    if (
+                        bounds.every(
+                            (value): value is HorizontalBounds =>
+                                value !== null,
+                        ) &&
+                        bounds.every(
+                            (value, index) =>
+                                index === 0 ||
+                                value.x0 >= bounds[index - 1].x1,
+                        )
+                    ) {
+                        const widths = bounds.map(
+                            (value, index) =>
+                                index + 1 < bounds.length
+                                    ? bounds[index + 1].x0 - value.x0
+                                    : value.x1 - value.x0,
+                        );
+
+                        const minimumWidth = Math.min(...widths);
+
+                        if (minimumWidth > 0) {
+                            // Approximate the original relative
+                            // widths without allowing a narrow
+                            // source field to dominate the UI.
+                            weights = widths.map(
+                                width =>
+                                    Math.min(
+                                        3,
+                                        width / minimumWidth,
+                                    ),
+                            );
+                        }
+                    }
+
+                    return (
+                        <div
+                            key={key}
+                            className="jr-review-horizontal-layout"
+                            data-layout-role={node.role}
+                            style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                alignItems: "flex-start",
+                                gap: "1rem",
+                                width: "100%",
+                                minWidth: 0,
+                            }}
+                        >
+                            {children.map((child, index) => (
+                                <div
+                                    key={`${key}-track-${index}`}
+                                    className="jr-review-horizontal-track"
+                                    style={{
+                                        flex: `${weights[index]} 1 0px`,
+                                        minWidth:
+                                            `min(100%, ${minimumColumnWidth})`,
+                                        maxWidth: "100%",
+                                        overflowWrap: "anywhere",
+                                    }}
+                                >
+                                    {child}
+                                </div>
+                            ))}
+                        </div>
+                    );
+                }
+
                 if (node.role === "field_group") {
                     return (
                         <dl

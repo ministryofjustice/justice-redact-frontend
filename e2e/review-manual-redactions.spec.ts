@@ -128,6 +128,7 @@ async function fulfillJson(
 
 async function mockReview(
     page: Page,
+    reviewFixture: unknown = reviewPage,
 ): Promise<MockState> {
     const state: MockState = {
         revision: 4,
@@ -156,7 +157,7 @@ async function mockReview(
                 documentId: DOCUMENT_ID,
                 filename: "manual-redactions.pdf",
                 status: "ready_for_review",
-                pages: [reviewPage],
+                pages: [reviewFixture],
                 findings: [],
                 subjectDetails: {
                     subjectName: "Test Subject",
@@ -176,7 +177,7 @@ async function mockReview(
         async (route) => {
             await fulfillJson(route, {
                 documentId: DOCUMENT_ID,
-                pages: [reviewPage],
+                pages: [reviewFixture],
             });
         },
     );
@@ -186,7 +187,7 @@ async function mockReview(
         async (route) => {
             await fulfillJson(route, {
                 documentId: DOCUMENT_ID,
-                pages: [reviewPage],
+                pages: [reviewFixture],
             });
         },
     );
@@ -1295,5 +1296,351 @@ test("Find and Disclose splits a redaction into independent persisted groups", a
     await expect(restoredResults).toHaveCount(1);
 });
 
+function horizontalReviewFixture() {
+    const fields = [
+        {
+            key: "status",
+            label: "Status",
+            value: "DECLINED",
+            valueId: "item-1",
+            x: 20,
+        },
+        {
+            key: "establishment",
+            label: "Establishment",
+            value: "Test prison",
+            valueId: "establishment-value",
+            x: 150,
+        },
+        {
+            key: "assigned",
+            label: "Assigned To",
+            value: "OMU",
+            valueId: "assigned-value",
+            x: 280,
+        },
+        {
+            key: "submitter",
+            label: "Submitted By",
+            value: "Person A",
+            valueId: "submitter-value",
+            x: 410,
+        },
+    ];
 
+    function item(
+        itemId: string,
+        text: string,
+        x: number,
+        y: number,
+        width: number,
+    ) {
+        return {
+            itemId,
+            text,
+            renderText: text,
+            bbox: {
+                x0: x,
+                y0: y,
+                x1: x + width,
+                y1: y + 12,
+            },
+        };
+    }
 
+    const history = [
+        {
+            key: "activity",
+            label: "Activity",
+            value: "An application file was added to the request.",
+            x: 20,
+            width: 260,
+        },
+        {
+            key: "date",
+            label: "Date",
+            value: "13 April 2026, 12:53:56 pm",
+            x: 340,
+            width: 160,
+        },
+    ];
+
+    const textItems = [
+        ...fields.flatMap(field => [
+            item(
+                `${field.key}-label`,
+                field.label,
+                field.x,
+                40,
+                95,
+            ),
+            item(
+                field.valueId,
+                field.value,
+                field.x,
+                54,
+                95,
+            ),
+        ]),
+        ...history.flatMap(field => [
+            item(
+                `${field.key}-label`,
+                field.label,
+                field.x,
+                110,
+                field.width,
+            ),
+            item(
+                `${field.key}-value`,
+                field.value,
+                field.x,
+                124,
+                field.width,
+            ),
+        ]),
+    ];
+
+    function fieldGroup(labelId: string, valueId: string) {
+        return {
+            kind: "group",
+            role: "field_group",
+            children: [
+                {
+                    kind: "text",
+                    itemId: labelId,
+                    role: "label",
+                },
+                {
+                    kind: "text",
+                    itemId: valueId,
+                    role: "value",
+                },
+            ],
+        };
+    }
+
+    return {
+        offsetEncoding: "utf16-v1",
+        pageNumber: 1,
+        textItems: textItems.reverse(),
+        tables: [],
+        images: [],
+        layout: {
+            version: 1,
+            blocks: [
+                {
+                    kind: "group",
+                    role: "row",
+                    children: fields.map(field =>
+                        fieldGroup(
+                            `${field.key}-label`,
+                            field.valueId,
+                        ),
+                    ),
+                },
+                {
+                    kind: "group",
+                    role: "row",
+                    children: history.map(field =>
+                        fieldGroup(
+                            `${field.key}-label`,
+                            `${field.key}-value`,
+                        ),
+                    ),
+                },
+            ],
+        },
+    };
+}
+
+test("desktop preserves horizontal field records", async ({
+    page,
+}) => {
+    await page.setViewportSize({
+        width: 1440,
+        height: 1000,
+    });
+
+    await mockReview(
+        page,
+        horizontalReviewFixture(),
+    );
+
+    await openReview(page);
+
+    const rows = page.locator(
+        '[data-layout-role="row"]',
+    );
+
+    await expect(rows).toHaveCount(2);
+
+    const tracks = rows.first().locator(
+        ".jr-review-horizontal-track",
+    );
+
+    await expect(tracks).toHaveCount(4);
+
+    const positions = await tracks.evaluateAll(elements =>
+        elements.map(element => {
+            const rect = element.getBoundingClientRect();
+
+            return {
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+            };
+        }),
+    );
+
+    for (let index = 1; index < positions.length; index++) {
+        expect(positions[index].x).toBeGreaterThan(
+            positions[index - 1].x,
+        );
+
+        expect(
+            Math.abs(positions[index].y - positions[0].y),
+        ).toBeLessThan(2);
+
+        expect(positions[index].x).toBeGreaterThanOrEqual(
+            positions[index - 1].x +
+                positions[index - 1].width - 1,
+        );
+    }
+
+    const historyWidths = await rows.last()
+        .locator(".jr-review-horizontal-track")
+        .evaluateAll(elements =>
+            elements.map(element =>
+                element.getBoundingClientRect().width,
+            ),
+        );
+
+    expect(historyWidths).toHaveLength(2);
+
+    // The Activity field has a wider source region.
+    expect(historyWidths[0]).toBeGreaterThan(
+        historyWidths[1],
+    );
+});
+
+test("narrow viewport wraps fields without losing reading order", async ({
+    page,
+}) => {
+    await page.setViewportSize({
+        width: 375,
+        height: 900,
+    });
+
+    await mockReview(
+        page,
+        horizontalReviewFixture(),
+    );
+
+    await openReview(page);
+
+    const row = page.locator(
+        '[data-layout-role="row"]',
+    ).first();
+
+    const tracks = row.locator(
+        ".jr-review-horizontal-track",
+    );
+
+    await expect(tracks).toHaveCount(4);
+
+    const result = await row.evaluate(element => {
+        const parent = element.getBoundingClientRect();
+
+        const children = Array.from(
+            element.querySelectorAll(
+                ".jr-review-horizontal-track",
+            ),
+        ).map(child => {
+            const rect = child.getBoundingClientRect();
+
+            return {
+                left: rect.left,
+                right: rect.right,
+                y: rect.y,
+                ids: Array.from(
+                    child.querySelectorAll("[data-item-id]"),
+                ).map(target =>
+                    target.getAttribute("data-item-id"),
+                ),
+            };
+        });
+
+        return {
+            left: parent.left,
+            right: parent.right,
+            children,
+        };
+    });
+
+    expect(
+        result.children.some(
+            child => child.y > result.children[0].y + 2,
+        ),
+    ).toBe(true);
+
+    for (const child of result.children) {
+        expect(child.left).toBeGreaterThanOrEqual(
+            result.left - 1,
+        );
+
+        expect(child.right).toBeLessThanOrEqual(
+            result.right + 1,
+        );
+    }
+
+    expect(
+        result.children.map(child => child.ids),
+    ).toEqual([
+        ["status-label", "item-1"],
+        ["establishment-label", "establishment-value"],
+        ["assigned-label", "assigned-value"],
+        ["submitter-label", "submitter-value"],
+    ]);
+});
+
+test("manual redaction inside horizontal field saves exact canonical offsets", async ({
+    page,
+}) => {
+    await page.setViewportSize({
+        width: 1440,
+        height: 1000,
+    });
+
+    const state = await mockReview(
+        page,
+        horizontalReviewFixture(),
+    );
+
+    await openReview(page);
+
+    await selectContent(
+        page,
+        TEXT_SELECTOR,
+        0,
+        TEXT_SELECTOR,
+        4,
+    );
+
+    await expect.poll(
+        () => state.saves.length,
+    ).toBeGreaterThan(0);
+
+    expect(state.decisions).toHaveLength(1);
+
+    expect(state.decisions[0]).toMatchObject({
+        kind: "text",
+        offsetEncoding: "utf16-v1",
+        pageNumber: 1,
+        itemId: "item-1",
+        start: 0,
+        end: 4,
+        text: "DECL",
+        action: "redact",
+        source: "manual",
+    });
+});
