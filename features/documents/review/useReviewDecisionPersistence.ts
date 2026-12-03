@@ -24,7 +24,17 @@ import {
     buildReviewStateFromPersistedDecisions,
 } from "../../../app/review/redactionDecisionPersistence";
 
+import {
+    addNumberedImageArea,
+} from "../../../app/review/imageAreaNumbering";
+
 import type {
+    NewImageArea,
+    NumberedReviewState,
+} from "../../../app/review/imageAreaNumbering";
+
+import type {
+    ImageAreaCounters,
     ManualDecision,
     PageStatus,
     RedactionDecisionSet,
@@ -41,6 +51,8 @@ type ReviewDecisionPersistenceResult = {
     setManualSelections: Dispatch<
         SetStateAction<ManualDecision[]>
     >;
+
+    addImageAreaDecision: (area: NewImageArea) => void;
 
     pageStatuses: Record<number, PageStatus>;
     setPageStatuses: Dispatch<
@@ -68,9 +80,52 @@ export function useReviewDecisionPersistence(
     hasReviewData: boolean,
 ): ReviewDecisionPersistenceResult {
     const [
+        reviewDecisionState,
+        setReviewDecisionState,
+    ] = useState<NumberedReviewState>({
+        manualSelections: [],
+        imageAreaCounters: {},
+    });
+
+    const {
         manualSelections,
-        setManualSelections,
-    ] = useState<ManualDecision[]>([]);
+        imageAreaCounters,
+    } = reviewDecisionState;
+
+    // Retain the existing setter interface for all other
+    // manual redaction and disclosure operations.
+    const setManualSelections: Dispatch<
+        SetStateAction<ManualDecision[]>
+    > = useCallback(action => {
+        setReviewDecisionState(previous => {
+            const nextSelections =
+                typeof action === "function"
+                    ? action(previous.manualSelections)
+                    : action;
+
+            if (nextSelections === previous.manualSelections) {
+                return previous;
+            }
+
+            return {
+                ...previous,
+                manualSelections: nextSelections,
+            };
+        });
+    }, []);
+
+    const addImageAreaDecision = useCallback(
+        (area: NewImageArea) => {
+            if (!documentId || area.documentId !== documentId) {
+                return;
+            }
+
+            setReviewDecisionState(previous =>
+                addNumberedImageArea(previous, area),
+            );
+        },
+        [documentId],
+    );
 
     const [
         pageStatuses,
@@ -132,6 +187,7 @@ export function useReviewDecisionPersistence(
                     buildReviewStateFromPersistedDecisions(
                         currentDocumentId,
                         persisted.decisions,
+                        persisted.imageAreaCounters,
                     );
 
                 const restoredRequest =
@@ -139,15 +195,17 @@ export function useReviewDecisionPersistence(
                         currentDocumentId,
                         restored.manualSelections,
                         restored.pageStatuses,
+                        restored.imageAreaCounters,
                     );
 
                 setLastSavedDecisionState(
                     JSON.stringify(restoredRequest),
                 );
 
-                setManualSelections(
-                    restored.manualSelections,
-                );
+                setReviewDecisionState({
+                    manualSelections: restored.manualSelections,
+                    imageAreaCounters: restored.imageAreaCounters,
+                });
 
                 setPageStatuses(
                     restored.pageStatuses,
@@ -183,6 +241,7 @@ export function useReviewDecisionPersistence(
         async (
             selections: ManualDecision[],
             statuses: Record<number, PageStatus>,
+            counters: ImageAreaCounters,
         ): Promise<SaveRedactionDecisionsResponse> => {
             if (!documentId) {
                 throw new Error("Missing document ID.");
@@ -193,6 +252,7 @@ export function useReviewDecisionPersistence(
                     documentId,
                     selections,
                     statuses,
+                    counters,
                 );
 
             try {
@@ -265,6 +325,7 @@ export function useReviewDecisionPersistence(
                 documentId,
                 manualSelections,
                 pageStatuses,
+                imageAreaCounters,
             );
 
         const currentDecisionState =
@@ -305,6 +366,7 @@ export function useReviewDecisionPersistence(
                     return saveCurrentDecisions(
                         manualSelections,
                         pageStatuses,
+                        imageAreaCounters,
                     );
                 })();
 
@@ -337,6 +399,7 @@ export function useReviewDecisionPersistence(
         documentId,
         manualSelections,
         pageStatuses,
+        imageAreaCounters,
         hasLoadedPersistedDecisions,
         hasDecisionConflict,
         lastSavedDecisionState,
@@ -373,11 +436,12 @@ export function useReviewDecisionPersistence(
                 await saveCurrentDecisions(
                     selections,
                     statuses,
+                    imageAreaCounters,
                 );
 
             return response.revision;
         },
-        [saveCurrentDecisions],
+        [saveCurrentDecisions, imageAreaCounters],
     );
 
     const clearDecisionSaveError =
@@ -388,6 +452,7 @@ export function useReviewDecisionPersistence(
     return {
         manualSelections,
         setManualSelections,
+        addImageAreaDecision,
 
         pageStatuses,
         setPageStatuses,
