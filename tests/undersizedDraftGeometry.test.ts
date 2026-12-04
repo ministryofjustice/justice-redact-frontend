@@ -41,93 +41,96 @@ function commands(path: string): string[] {
 
 describe("Undersized draft decorative geometry", () => {
     it("renders four independent fixed-length corners", () => {
-        const geometry = geometryAt(20, 30, 100, 50);
+        const geometry = geometryAt(23, 30, 101, 46);
 
         expect(commands(geometry.cornerPath)).toEqual([
-            "M 20 34 V 30 H 24",
-            "M 96 30 H 100 V 34",
-            "M 20 46 V 50 H 24",
-            "M 96 50 H 100 V 46",
+            "M 23 35 V 30 H 28",
+            "M 96 30 H 101 V 35",
+            "M 23 41 V 46 H 28",
+            "M 96 46 H 101 V 41",
         ]);
 
-        expect(geometry.width).toBe(80);
-        expect(geometry.height).toBe(20);
+        expect(geometry.width).toBe(78);
+        expect(geometry.height).toBe(16);
     });
 
-    it("anchors horizontal dashes to fixed image coordinates", () => {
-        const geometry = geometryAt(20, 30, 100, 50);
+    it("anchors 12px horizontal dashes with 4px gaps to fixed image coordinates", () => {
+        const geometry = geometryAt(23, 30, 101, 46);
 
         expect(commands(geometry.dashPath)).toEqual([
-            "M 36 30 H 40",
-            "M 36 50 H 40",
-            "M 48 30 H 52",
-            "M 48 50 H 52",
-            "M 60 30 H 64",
-            "M 60 50 H 64",
-            "M 72 30 H 76",
-            "M 72 50 H 76",
-            "M 84 30 H 88",
-            "M 84 50 H 88",
+            "M 32 30 H 44",
+            "M 32 46 H 44",
+            "M 48 30 H 60",
+            "M 48 46 H 60",
+            "M 64 30 H 76",
+            "M 64 46 H 76",
+            "M 80 30 H 92",
+            "M 80 46 H 92",
         ]);
     });
 
     it("progressively reveals a partial dash without repositioning existing dashes", () => {
-        const initial = geometryAt(20, 30, 100, 50);
-        const partial = geometryAt(20, 30, 109, 50);
-        const complete = geometryAt(20, 30, 112, 50);
+        const initial = geometryAt(23, 30, 101, 46);
+        const partial = geometryAt(23, 30, 107, 46);
+        const complete = geometryAt(23, 30, 117, 46);
 
         const originalCommands =
             commands(initial.dashPath);
 
+        expect(originalCommands).toHaveLength(8);
+
         expect(commands(partial.dashPath)).toEqual([
             ...originalCommands,
-            "M 96 30 H 97",
-            "M 96 50 H 97",
+            "M 96 30 H 98",
+            "M 96 46 H 98",
         ]);
 
         expect(commands(complete.dashPath)).toEqual([
             ...originalCommands,
-            "M 96 30 H 100",
-            "M 96 50 H 100",
+            "M 96 30 H 108",
+            "M 96 46 H 108",
         ]);
+
+        // Contracting restores the previous pattern.
+        expect(
+            geometryAt(23, 30, 101, 46).dashPath,
+        ).toBe(initial.dashPath);
     });
 
     it("does not reposition existing dashes when expanding leftwards", () => {
-        const initial = geometryAt(20, 30, 100, 50);
-        const expanded = geometryAt(8, 30, 100, 50);
+        const initial = geometryAt(23, 30, 101, 46);
+        const expanded = geometryAt(7, 30, 101, 46);
 
         expect(commands(expanded.dashPath)).toEqual([
-            "M 24 30 H 28",
-            "M 24 50 H 28",
+            "M 16 30 H 28",
+            "M 16 46 H 28",
             ...commands(initial.dashPath),
         ]);
     });
 
     it("does not reposition existing dashes when expanding upwards", () => {
-        const initial = geometryAt(20, 20, 40, 100);
-        const expanded = geometryAt(20, 8, 40, 100);
+        const initial = geometryAt(30, 23, 46, 101);
+        const expanded = geometryAt(30, 7, 46, 101);
 
         expect(commands(expanded.dashPath)).toEqual([
-            "M 20 24 V 28",
-            "M 40 24 V 28",
+            "M 30 16 V 28",
+            "M 46 16 V 28",
             ...commands(initial.dashPath),
         ]);
     });
 
     it("keeps both opposite edges aligned to the same dash pattern", () => {
-        const geometry = geometryAt(20, 20, 40, 100);
+        const geometry = geometryAt(30, 23, 46, 101);
 
         expect(commands(geometry.dashPath)).toEqual([
-            "M 20 36 V 40",
-            "M 40 36 V 40",
-            "M 20 48 V 52",
-            "M 40 48 V 52",
-            "M 20 60 V 64",
-            "M 40 60 V 64",
-            "M 20 72 V 76",
-            "M 40 72 V 76",
-            "M 20 84 V 88",
-            "M 40 84 V 88",
+            "M 30 32 V 44",
+            "M 46 32 V 44",
+            "M 30 48 V 60",
+            "M 46 48 V 60",
+            "M 30 64 V 76",
+            "M 46 64 V 76",
+            "M 30 80 V 92",
+            "M 46 80 V 92",
         ]);
     });
 
@@ -145,40 +148,38 @@ describe("Undersized draft decorative geometry", () => {
     });
 
     it("preserves a genuine horizontal line with fixed ends", () => {
-        const geometry = geometryAt(20, 30, 100, 30);
+        const geometry = geometryAt(23, 30, 101, 30);
 
         expect(geometry.height).toBe(0);
 
         expect(commands(geometry.cornerPath)).toEqual([
-            "M 20 30 H 24",
-            "M 96 30 H 100",
+            "M 23 30 H 28",
+            "M 96 30 H 101",
         ]);
 
         expect(commands(geometry.dashPath)).toEqual([
-            "M 36 30 H 40",
-            "M 48 30 H 52",
-            "M 60 30 H 64",
-            "M 72 30 H 76",
-            "M 84 30 H 88",
+            "M 32 30 H 44",
+            "M 48 30 H 60",
+            "M 64 30 H 76",
+            "M 80 30 H 92",
         ]);
     });
 
     it("preserves a genuine vertical line with fixed ends", () => {
-        const geometry = geometryAt(20, 20, 20, 100);
+        const geometry = geometryAt(30, 23, 30, 101);
 
         expect(geometry.width).toBe(0);
 
         expect(commands(geometry.cornerPath)).toEqual([
-            "M 20 20 V 24",
-            "M 20 96 V 100",
+            "M 30 23 V 28",
+            "M 30 96 V 101",
         ]);
 
         expect(commands(geometry.dashPath)).toEqual([
-            "M 20 36 V 40",
-            "M 20 48 V 52",
-            "M 20 60 V 64",
-            "M 20 72 V 76",
-            "M 20 84 V 88",
+            "M 30 32 V 44",
+            "M 30 48 V 60",
+            "M 30 64 V 76",
+            "M 30 80 V 92",
         ]);
     });
 
@@ -213,16 +214,15 @@ describe("Undersized draft decorative geometry", () => {
         expect(
             commands(original.cornerPath)[0],
         ).toBe(
-            "M 32 36 V 32 H 36",
+            "M 32 37 V 32 H 37",
         );
 
         expect(
             commands(resized.cornerPath)[0],
         ).toBe(
-            "M 64 68 V 64 H 68",
+            "M 64 69 V 64 H 69",
         );
 
-        // The normalized redaction geometry is not mutated.
         expect(JSON.stringify(rect)).toBe(before);
     });
 

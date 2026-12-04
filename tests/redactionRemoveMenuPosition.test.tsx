@@ -297,7 +297,7 @@ describe("useRedactionRemoveMenuPosition", () => {
         unmount();
     });
 
-    it("repositions when a new redaction is right-clicked", () => {
+    it("repositions when a new redaction is clicked", () => {
         const { button, ref } = setupMenu();
 
         const { rerender, unmount } = renderHook(
