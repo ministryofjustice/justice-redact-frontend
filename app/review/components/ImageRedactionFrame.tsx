@@ -207,6 +207,8 @@ function UndersizedDraft({
     surfaceWidth: number;
     surfaceHeight: number;
 }) {
+    const outsideClipId = useId();
+
     const geometry = buildUndersizedDraftGeometry(
         rect,
         surfaceWidth,
@@ -230,6 +232,25 @@ function UndersizedDraft({
 
     const isLine = width === 0 || height === 0;
 
+    const clipPadding = 8;
+
+    const outsideClipPath = [
+        // Include the complete exterior stroke, even
+        // when the draft reaches the image boundary.
+        `M ${-clipPadding} ${-clipPadding}`,
+        `H ${surfaceWidth + clipPadding}`,
+        `V ${surfaceHeight + clipPadding}`,
+        `H ${-clipPadding}`,
+        "Z",
+
+        // Exclude the interior of the redaction draft.
+        `M ${x0} ${y0}`,
+        `H ${x1}`,
+        `V ${y1}`,
+        `H ${x0}`,
+        "Z",
+    ].join(" ");
+
     return (
         <svg
             className="jr-image-area-draft--too-small"
@@ -238,6 +259,20 @@ function UndersizedDraft({
             aria-hidden="true"
             focusable="false"
         >
+            {!isLine && (
+                <defs>
+                    <clipPath
+                        id={outsideClipId}
+                        clipPathUnits="userSpaceOnUse"
+                    >
+                        <path
+                            d={outsideClipPath}
+                            clipRule="evenodd"
+                        />
+                    </clipPath>
+                </defs>
+            )}
+
             {/* Render the background first so it does not
                 tint the independently drawn white border. */}
             {!isLine && (
@@ -250,7 +285,14 @@ function UndersizedDraft({
                 />
             )}
 
-            <g className="jr-image-area-draft__outer">
+            <g
+                className="jr-image-area-draft__outer"
+                clipPath={
+                    isLine
+                        ? undefined
+                        : `url(#${outsideClipId})`
+                }
+            >
                 {/* Fixed image-coordinate dash pattern. */}
                 {dashPath && (
                     <path
