@@ -1741,6 +1741,14 @@ main {
   min-width: 300px;
 }
 
+.jr-review-table-images>.jr-review-image-panel .jr-image-area-guidance>.govuk-details__text {
+  contain: inline-size;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .jr-review-table-wrapper:has(.jr-review-table-images > .jr-review-image-panel) {
   overflow-x: auto;
   min-width: 0;
