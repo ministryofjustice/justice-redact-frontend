@@ -36,6 +36,7 @@ import {
     renderTextSegments,
 } from "../textRendering";
 import { getSelectionSourceTextLength } from "../selectionUtils";
+import { useRedactionClickGuard } from "../../../features/documents/review/useRedactionClickGuard";
 
 type FindAndPartiallyRedactModalProps = {
     isOpen: boolean;
@@ -92,6 +93,8 @@ export default function FindAndPartiallyRedactModal({
 
     const [highlightedCount, setHighlightedCount] =
         useState<number | null>(null);
+    const redactionClickGuard = useRedactionClickGuard();
+
     const [partialRedactionRemoveMenu, setPartialRedactionRemoveMenu] =
         useState<{
             x: number;
@@ -513,9 +516,13 @@ export default function FindAndPartiallyRedactModal({
         setPartialRedactionHover(false);
     }
 
-    function handlePartialRedactionContextMenu(
+    function handlePartialRedactionClick(
         event: MouseEvent<HTMLDivElement>
     ) {
+        if (!redactionClickGuard.consumeClick(event)) {
+            return;
+        }
+
         const target =
             getPartialRedactionElement(event.target);
 
@@ -1052,7 +1059,10 @@ export default function FindAndPartiallyRedactModal({
                             onKeyUp={captureSelectedRange}
                             onMouseOver={handlePartialRedactionMouseOver}
                             onMouseOut={handlePartialRedactionMouseOut}
-                            onContextMenu={handlePartialRedactionContextMenu}
+                            onMouseDownCapture={redactionClickGuard.onMouseDownCapture}
+                            onMouseMoveCapture={redactionClickGuard.onMouseMoveCapture}
+                            onMouseUpCapture={redactionClickGuard.onMouseUpCapture}
+                            onClick={handlePartialRedactionClick}
                         >
                             <span
                                 className="govuk-visually-hidden"

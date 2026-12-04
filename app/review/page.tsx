@@ -229,7 +229,8 @@ function ReviewDocument({
     closeRedactionRemoveMenu,
     handleRedactionMouseOver,
     handleRedactionMouseOut,
-    handleRedactionContextMenu,
+    handleRedactionClick,
+    redactionClickGuard,
   } = useRedactionInteractions({
     isRedactMode,
     setManualSelections,
@@ -1012,7 +1013,10 @@ function ReviewDocument({
           <div
             onMouseOver={handleRedactionMouseOver}
             onMouseOut={handleRedactionMouseOut}
-            onContextMenu={handleRedactionContextMenu}
+            onMouseDownCapture={redactionClickGuard.onMouseDownCapture}
+            onMouseMoveCapture={redactionClickGuard.onMouseMoveCapture}
+            onMouseUpCapture={redactionClickGuard.onMouseUpCapture}
+            onClick={handleRedactionClick}
           >
             {visiblePages.map((page) => {
               const findingsForPage = data.findings.filter(

@@ -41,6 +41,7 @@ function makeTextDecision(
 
 function renderInteractions(
     initialSelections: ManualDecision[],
+    isRedactMode = true,
 ) {
     return renderHook(() => {
         const [
@@ -49,7 +50,7 @@ function renderInteractions(
         ] = useState(initialSelections);
 
         const interactions = useRedactionInteractions({
-            isRedactMode: true,
+            isRedactMode,
             setManualSelections,
         });
 
@@ -60,7 +61,29 @@ function renderInteractions(
     });
 }
 
+function activateRedaction(
+    interactions: ReturnType<typeof useRedactionInteractions>,
+    target: HTMLElement,
+    x: number,
+    y: number,
+    preventDefault = vi.fn(),
+) {
+    const event = {
+        target,
+        clientX: x,
+        clientY: y,
+        button: 0,
+        detail: 1,
+        preventDefault,
+    } as unknown as ReactMouseEvent<HTMLElement>;
+
+    interactions.redactionClickGuard.onMouseDownCapture(event);
+    interactions.redactionClickGuard.onMouseUpCapture(event);
+    interactions.handleRedactionClick(event);
+}
+
 afterEach(() => {
+    window.getSelection()?.removeAllRanges();
     vi.unstubAllGlobals();
 });
 
@@ -135,7 +158,7 @@ describe("Redaction interactions", () => {
         unmount();
     });
 
-    it("opens the context menu and dismisses it on an outside click", () => {
+    it("opens the removal popup on left-click and dismisses it on an outside click", () => {
         const trigger = document.createElement("button");
 
         trigger.dataset.manualId = "redaction-1";
@@ -153,12 +176,13 @@ describe("Redaction interactions", () => {
         const preventDefault = vi.fn();
 
         act(() => {
-            result.current.handleRedactionContextMenu({
-                target: trigger,
-                clientX: 120,
-                clientY: 80,
+            activateRedaction(
+                result.current,
+                trigger,
+                120,
+                80,
                 preventDefault,
-            } as unknown as ReactMouseEvent<HTMLElement>);
+            );
         });
 
         expect(preventDefault).toHaveBeenCalledOnce();
@@ -182,6 +206,102 @@ describe("Redaction interactions", () => {
 
         expect(result.current.redactionRemoveMenu)
             .toBeNull();
+
+        unmount();
+        trigger.remove();
+    });
+
+    it("opens the popup for nested redaction content and changes its target on another click", () => {
+        const first = document.createElement("span");
+        const nested = document.createElement("strong");
+        const second = document.createElement("span");
+
+        first.dataset.manualId = "first";
+        second.dataset.manualId = "second";
+
+        first.appendChild(nested);
+
+        document.body.append(first, second);
+
+        const { result, unmount } = renderInteractions([
+            makeTextDecision("first"),
+            makeTextDecision("second"),
+        ]);
+
+        act(() => {
+            activateRedaction(
+                result.current,
+                nested,
+                120,
+                80,
+            );
+        });
+
+        expect(
+            result.current.redactionRemoveMenu,
+        ).toEqual({
+            manualId: "first",
+            redactionGroupId: null,
+            x: 120,
+            y: 80,
+        });
+
+        act(() => {
+            second.dispatchEvent(
+                new globalThis.MouseEvent(
+                    "mousedown",
+                    { bubbles: true },
+                ),
+            );
+
+            activateRedaction(
+                result.current,
+                second,
+                300,
+                100,
+            );
+        });
+
+        expect(
+            result.current.redactionRemoveMenu,
+        ).toEqual({
+            manualId: "second",
+            redactionGroupId: null,
+            x: 300,
+            y: 100,
+        });
+
+        unmount();
+        first.remove();
+        second.remove();
+    });
+
+    it("does not open the removal popup outside Redact mode", () => {
+        const trigger = document.createElement("span");
+
+        trigger.dataset.manualId = "first";
+
+        document.body.appendChild(trigger);
+
+        const { result, unmount } = renderInteractions(
+            [makeTextDecision("first")],
+            false,
+        );
+
+        act(() => {
+            activateRedaction(
+                result.current,
+                trigger,
+                100,
+                50,
+            );
+        });
+
+        expect(
+            result.current.redactionRemoveMenu,
+        ).toBeNull();
+
+        expect(result.current.selections).toHaveLength(1);
 
         unmount();
         trigger.remove();
@@ -213,12 +333,12 @@ describe("Redaction interactions", () => {
         ]);
 
         act(() => {
-            result.current.handleRedactionContextMenu({
-                target: first,
-                clientX: 10,
-                clientY: 20,
-                preventDefault: vi.fn(),
-            } as unknown as ReactMouseEvent<HTMLElement>);
+            activateRedaction(
+                result.current,
+                first,
+                10,
+                20,
+            );
         });
 
         act(() => {
