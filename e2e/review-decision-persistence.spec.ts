@@ -93,6 +93,7 @@ async function mockReview(
             await fulfillJson(route, {
                 documentId: DOCUMENT_ID,
                 status: state.stage,
+                resumeExpiresAt: "2027-01-07T13:30:00Z",
                 currentRedactionRunId: applying ? RUN_ID : null,
                 preferredPage: applying
                     ? "applying-redactions"
@@ -581,7 +582,7 @@ test("blocks Review when persisted decisions cannot be loaded", async ({
     expect(state.applies).toHaveLength(0);
 });
 
-test("displays an error when autosaving redaction decisions fails", async ({
+test("locks review when autosaving redaction decisions fails", async ({
     page,
 }) => {
     const state = await mockReview(page, {
@@ -642,20 +643,47 @@ test("displays an error when autosaving redaction decisions fails", async ({
 
     expect(failedSaveRequests).toBe(1);
 
-    const errorSummary = page
-        .getByRole("region", {
-            name: "There is a problem",
-        })
-        .getByRole("alert");
+    const dialog = page.getByRole("dialog", {
+        name: "There is a problem connecting to Justice Redact",
+    });
 
-    await expect(errorSummary).toBeVisible();
+    await expect(dialog).toBeVisible();
 
-    await expect(errorSummary).toContainText(
-        /redaction decisions.*(save|saved)|save.*redaction decisions/i,
+    await expect(dialog).toContainText(
+        "Your latest changes may not have been saved",
     );
 
-    expect(state.revision).toBe(4);
+    await expect(dialog).toContainText(
+        "before 1:30pm on 7 January using the link emailed to you",
+    );
 
+    await expect(
+        dialog.getByRole("button"),
+    ).toHaveCount(0);
+
+    await page.keyboard.press("Escape");
+
+    await expect(dialog).toBeVisible();
+
+    // Clicking outside cannot dismiss the interruption.
+    await page.locator(".jr-modal__backdrop").click({
+        position: { x: 5, y: 5 },
+    });
+
+    await expect(dialog).toBeVisible();
+
+    expect(await page.locator(".jr-review-root").evaluate(
+        element => Boolean(element.closest("[inert]")),
+    )).toBe(true);
+
+    // Background controls are removed from accessibility
+    // navigation while the modal is active.
+    await expect(page.getByRole("button", {
+        name: "Restore page 1",
+        exact: true,
+    })).toHaveCount(0);
+
+    expect(state.revision).toBe(4);
     expect(state.applies).toHaveLength(0);
 
     await expect(page).toHaveURL(
@@ -663,7 +691,7 @@ test("displays an error when autosaving redaction decisions fails", async ({
     );
 });
 
-test("recovers from a failed autosave and saves the latest decisions", async ({
+test("automatically recovers a failed autosave before unlocking review", async ({
     page,
 }) => {
     const state = await mockReview(page, {
@@ -708,63 +736,54 @@ test("recovers from a failed autosave and saves the latest decisions", async ({
 
     await openReview(page);
 
-    const failedResponse = page.waitForResponse(
-        (response) =>
-            response.url() === decisionsUrl &&
-            response.request().method() === "PUT" &&
-            response.status() === 503,
-    );
-
     await page.getByRole("button", {
         name: "Delete page 1",
         exact: true,
     }).click();
 
-    await failedResponse;
+    const interrupted = page.getByRole("dialog", {
+        name: "There is a problem connecting to Justice Redact",
+    });
 
-    const errorSummary = page
-        .getByRole("region", {
-            name: "There is a problem",
-        })
-        .getByRole("alert");
-
-    await expect(errorSummary).toContainText(
-        "Unable to save redaction decisions",
-    );
+    await expect(interrupted).toBeVisible();
 
     expect(state.revision).toBe(4);
-    expect(failedSaves).toBe(1);
 
-    await page.getByRole("button", {
+    // No new user action or online event is required.
+    const restored = page.getByRole("dialog", {
+        name: "Your connection has been restored",
+    });
+
+    await expect(restored).toBeVisible({
+        timeout: 15_000,
+    });
+
+    expect(failedSaves).toBe(1);
+    expect(state.revision).toBe(5);
+
+    expect(state.saves).toEqual([{
+        documentId: DOCUMENT_ID,
+        decisions: [deletedPageDecision],
+        expectedRevision: 4,
+    }]);
+
+    expect(state.applies).toHaveLength(0);
+
+    expect(await page.locator(".jr-review-root").evaluate(
+        element => Boolean(element.closest("[inert]")),
+    )).toBe(true);
+
+    await restored.getByRole("button", {
+        name: "Close window",
+        exact: true,
+    }).click();
+
+    await expect(restored).toHaveCount(0);
+
+    await expect(page.getByRole("button", {
         name: "Restore page 1",
         exact: true,
-    }).click();
-
-    await page.getByRole("button", {
-        name: "Exempt page 1",
-        exact: true,
-    }).click();
-
-    const exemptedPageDecision: PageDecision = {
-        kind: "page",
-        pageNumber: 1,
-        action: "exempt",
-        source: "manual",
-    };
-
-    await expect.poll(
-        () => state.revision,
-    ).toBe(5);
-
-    expect(state.saves).toEqual([
-        {
-            documentId: DOCUMENT_ID,
-            decisions: [exemptedPageDecision],
-            expectedRevision: 4,
-        },
-    ]);
-
-    await expect(errorSummary).toHaveCount(0);
+    })).toBeVisible();
 
     await page.getByRole("button", {
         name: "Apply redactions",
@@ -776,16 +795,211 @@ test("recovers from a failed autosave and saves the latest decisions", async ({
     ).toBe(1);
 
     expect(
-        state.saves.map(
-            (save) => save.expectedRevision,
-        ),
+        state.saves.map(save => save.expectedRevision),
     ).toEqual([4, 5]);
 
     expect(state.applies[0]).toEqual({
         documentId: DOCUMENT_ID,
-        decisions: [exemptedPageDecision],
+        decisions: [deletedPageDecision],
         expectedRevision: 6,
     });
+});
+
+test("reconciles a committed save when its response is lost", async ({
+    page,
+}) => {
+    const state = await mockReview(page, {
+        initialRevision: 4,
+    });
+
+    const decisionsUrl =
+        `${API_BASE_URL}/documents/${DOCUMENT_ID}/redaction-decisions`;
+
+    let lostResponses = 0;
+
+    await page.route(decisionsUrl, async route => {
+        if (
+            route.request().method() !== "PUT" ||
+            lostResponses > 0
+        ) {
+            await route.fallback();
+            return;
+        }
+
+        const request =
+            route.request().postDataJSON() as DecisionRequest;
+
+        expect(request.expectedRevision).toBe(4);
+
+        // Model a committed database transaction followed
+        // by a lost HTTP response.
+        state.saves.push(request);
+        state.decisions = [...request.decisions];
+        state.revision += 1;
+        lostResponses += 1;
+
+        await route.abort("failed");
+    });
+
+    await openReview(page);
+
+    await page.getByRole("button", {
+        name: "Delete page 1",
+        exact: true,
+    }).click();
+
+    await expect(page.getByRole("dialog", {
+        name: "There is a problem connecting to Justice Redact",
+    })).toBeVisible();
+
+    const restored = page.getByRole("dialog", {
+        name: "Your connection has been restored",
+    });
+
+    await expect(restored).toBeVisible({
+        timeout: 15_000,
+    });
+
+    // Recovery acknowledges the existing revision.
+    // It must not replay a successfully committed save.
+    expect(lostResponses).toBe(1);
+    expect(state.revision).toBe(5);
+    expect(state.saves).toHaveLength(1);
+
+    await page.keyboard.press("Escape");
+
+    await expect(restored).toHaveCount(0);
+
+    await page.getByRole("button", {
+        name: "Restore page 1",
+        exact: true,
+    }).click();
+
+    await expect.poll(
+        () => state.revision,
+    ).toBe(6);
+
+    expect(state.saves[1]).toEqual({
+        documentId: DOCUMENT_ID,
+        expectedRevision: 5,
+        decisions: [],
+    });
+});
+
+test("interrupts idle review and restores it after an authenticated check", async ({
+    page,
+}) => {
+    const state = await mockReview(page);
+
+    await openReview(page);
+
+    await page.evaluate(() => {
+        window.dispatchEvent(new Event("offline"));
+    });
+
+    const interrupted = page.getByRole("dialog", {
+        name: "There is a problem connecting to Justice Redact",
+    });
+
+    await expect(interrupted).toBeVisible();
+
+    await expect(interrupted).toContainText(
+        "Your work has been saved",
+    );
+
+    await page.evaluate(() => {
+        window.dispatchEvent(new Event("online"));
+    });
+
+    const restored = page.getByRole("dialog", {
+        name: "Your connection has been restored",
+    });
+
+    await expect(restored).toBeVisible();
+
+    expect(state.saves).toHaveLength(0);
+    expect(state.applies).toHaveLength(0);
+
+    await restored.getByRole("button", {
+        name: "Close Your connection has been restored",
+    }).click();
+
+    await expect(restored).toHaveCount(0);
+
+    await expect(page.getByRole("button", {
+        name: "Delete page 1",
+        exact: true,
+    })).toBeVisible();
+});
+
+test("does not automatically Apply after a failed pre-Apply save", async ({
+    page,
+}) => {
+    const state = await mockReview(page, {
+        initialRevision: 4,
+        initialDecisions: [deletedPageDecision],
+    });
+
+    const decisionsUrl =
+        `${API_BASE_URL}/documents/${DOCUMENT_ID}/redaction-decisions`;
+
+    let rejected = false;
+
+    await page.route(decisionsUrl, async route => {
+        if (
+            route.request().method() !== "PUT" ||
+            rejected
+        ) {
+            await route.fallback();
+            return;
+        }
+
+        rejected = true;
+
+        await fulfillJson(
+            route,
+            { detail: "Temporary database failure" },
+            503,
+        );
+    });
+
+    await openReview(page);
+
+    await page.getByRole("button", {
+        name: "Apply redactions",
+        exact: true,
+    }).click();
+
+    await expect(page.getByRole("dialog", {
+        name: "There is a problem connecting to Justice Redact",
+    })).toBeVisible();
+
+    const restored = page.getByRole("dialog", {
+        name: "Your connection has been restored",
+    });
+
+    await expect(restored).toBeVisible({
+        timeout: 15_000,
+    });
+
+    expect(state.applies).toHaveLength(0);
+
+    await restored.getByRole("button", {
+        name: "Close window",
+        exact: true,
+    }).click();
+
+    expect(state.applies).toHaveLength(0);
+
+    // A fresh user action is required.
+    await page.getByRole("button", {
+        name: "Apply redactions",
+        exact: true,
+    }).click();
+
+    await expect.poll(
+        () => state.applies.length,
+    ).toBe(1);
 });
 
 test("end-of-document bar fits its container at narrow viewport widths", async ({

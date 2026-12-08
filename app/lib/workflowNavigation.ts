@@ -13,6 +13,7 @@ export type WorkflowResponse = {
   currentRedactionRunId: string | null;
   preferredPage: WorkflowPage;
   allowedPages: WorkflowPage[];
+  resumeExpiresAt?: string | null;
 };
 
 export function buildWorkflowUrl(

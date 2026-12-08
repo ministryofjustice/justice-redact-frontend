@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import {
     getCachedReviewSearchPages,
@@ -11,9 +11,14 @@ import type {
     ReviewPageData,
 } from "../../../app/review/types";
 
+const alwaysAllowOpen = () => true;
+
 export function useReviewFindWorkflows(
     documentId: string | null,
+    canOpen: () => boolean = alwaysAllowOpen,
 ) {
+    const openGenerationRef = useRef(0);
+
     const [
         isFindAndRedactOpen,
         setIsFindAndRedactOpen,
@@ -100,43 +105,73 @@ export function useReviewFindWorkflows(
     }, [documentId, searchPages]);
 
     const openFindAndRedact = useCallback(async () => {
+        if (!canOpen()) return;
+
+        const generation = openGenerationRef.current;
         const pages = await ensureSearchPages();
 
-        if (!pages) {
+        if (
+            !pages ||
+            generation !== openGenerationRef.current ||
+            !canOpen()
+        ) {
             return;
         }
 
         setIsFindAndPartiallyRedactOpen(false);
         setIsFindAndDiscloseOpen(false);
         setIsFindAndRedactOpen(true);
-    }, [ensureSearchPages]);
+    }, [ensureSearchPages, canOpen]);
 
     const openFindAndPartiallyRedact =
         useCallback(async () => {
+            if (!canOpen()) return;
+
+            const generation = openGenerationRef.current;
             const pages = await ensureSearchPages();
 
-            if (!pages) {
+            if (
+                !pages ||
+                generation !== openGenerationRef.current ||
+                !canOpen()
+            ) {
                 return;
             }
 
             setIsFindAndRedactOpen(false);
             setIsFindAndDiscloseOpen(false);
             setIsFindAndPartiallyRedactOpen(true);
-        }, [ensureSearchPages]);
+        }, [ensureSearchPages, canOpen]);
 
     const openFindAndDisclose = useCallback(async () => {
+        if (!canOpen()) return;
+
+        const generation = openGenerationRef.current;
         const pages = await ensureSearchPages();
 
-        if (!pages) {
+        if (
+            !pages ||
+            generation !== openGenerationRef.current ||
+            !canOpen()
+        ) {
             return;
         }
 
         setIsFindAndRedactOpen(false);
         setIsFindAndPartiallyRedactOpen(false);
         setIsFindAndDiscloseOpen(true);
-    }, [ensureSearchPages]);
+    }, [ensureSearchPages, canOpen]);
+
+    const cancelFindWorkflows = useCallback(() => {
+        openGenerationRef.current += 1;
+
+        setIsFindAndRedactOpen(false);
+        setIsFindAndPartiallyRedactOpen(false);
+        setIsFindAndDiscloseOpen(false);
+    }, []);
 
     return {
+        cancelFindWorkflows,
         isFindAndRedactOpen,
         setIsFindAndRedactOpen,
         isFindAndPartiallyRedactOpen,

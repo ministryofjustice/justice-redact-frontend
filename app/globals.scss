@@ -1776,3 +1776,35 @@ main {
     padding-left: 16px;
   }
 }
+
+// Review connection interruption and restoration notifications.
+.jr-connection-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 15px;
+  border: 3px solid currentColor;
+  margin-bottom: 20px;
+  box-sizing: border-box;
+}
+
+.jr-connection-status--interrupted {
+  color: #d4351c;
+}
+
+.jr-connection-status--restored {
+  color: #00703c;
+}
+
+.jr-connection-status__icon {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+}
+
+.jr-connection-status__message {
+  flex: 1;
+  min-width: 0;
+  color: #0b0c0c;
+  overflow-wrap: break-word;
+}
