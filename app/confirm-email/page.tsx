@@ -7,9 +7,6 @@ import { useRouter } from "next/navigation";
 
 import { ApiError, fetchJson } from "../lib/api";
 import {
-    consumeAuthReturnPath,
-} from "../lib/authReturnPath";
-import {
     clearVerificationEmail,
 } from "../lib/verificationEmail";
 import ErrorPageHeading from "../components/ErrorPageHeading";
@@ -73,12 +70,17 @@ export default function ConfirmEmailPage() {
 
                 clearVerificationEmail();
 
-                const returnPath =
-                    consumeAuthReturnPath();
+                try {
+                    window.localStorage.removeItem(
+                        "justice-redact-return-path",
+                    );
+                } catch {
+                    console.warn(
+                        "Unable to clear legacy authentication return-path storage.",
+                    );
+                }
 
-                router.replace(
-                    returnPath ?? "/upload",
-                );
+                router.replace("/upload");
             } catch (error) {
                 if (!isActive) {
                     return;

@@ -28,9 +28,6 @@ import {
     getVerificationEmail,
     setVerificationEmail,
 } from "../app/lib/verificationEmail";
-import {
-    setAuthReturnPath,
-} from "../app/lib/authReturnPath";
 
 const router = vi.hoisted(() => ({
     push: vi.fn(),
@@ -268,13 +265,81 @@ describe("confirmation link", () => {
         ).toBe("");
     });
 
-    it("returns to the saved document after successful verification", async () => {
+    it.each([
+        "/upload",
+        "/document-warning?documentId=document-123",
+        "/subject-details?documentId=document-123",
+        "/processing?documentId=document-123",
+        "/review?documentId=document-123",
+        "/applying-redactions?documentId=document-123&runId=run-123",
+        "/export?documentId=document-123&runId=run-123",
+        "/access-denied",
+        "https://example.com",
+    ])(
+        "redirects to Upload regardless of the legacy return path %s",
+        async (legacyPath) => {
+            setVerificationEmail(
+                "vetter@justice.gov.uk",
+            );
+
+            window.localStorage.setItem(
+                "justice-redact-return-path",
+                legacyPath,
+            );
+
+            window.localStorage.setItem(
+                "unrelated-storage-item",
+                "preserve-me",
+            );
+
+            window.history.replaceState(
+                {},
+                "",
+                "/confirm-email#token=email-secret",
+            );
+
+            mockedFetchJson.mockResolvedValueOnce({
+                userId: "user-123",
+                email: "vetter@justice.gov.uk",
+                expiresAt:
+                    "2026-12-14T00:00:00+00:00",
+            });
+
+            render(<ConfirmEmailPage />);
+
+            await waitFor(() => {
+                expect(
+                    router.replace,
+                ).toHaveBeenCalledExactlyOnceWith(
+                    "/upload",
+                );
+            });
+
+            expect(
+                window.localStorage.getItem(
+                    "justice-redact-return-path",
+                ),
+            ).toBeNull();
+
+            expect(
+                window.localStorage.getItem(
+                    "unrelated-storage-item",
+                ),
+            ).toBe("preserve-me");
+
+            expect(
+                getVerificationEmail(),
+            ).toBeNull();
+
+            expect(
+                window.location.hash,
+            ).toBe("");
+        },
+    );
+
+    it("redirects to Upload even when legacy storage cleanup is unavailable", async () => {
         setVerificationEmail(
             "vetter@justice.gov.uk",
-        );
-
-        setAuthReturnPath(
-            "/review?documentId=document-123",
         );
 
         window.history.replaceState(
@@ -283,22 +348,55 @@ describe("confirmation link", () => {
             "/confirm-email#token=email-secret",
         );
 
+        const originalRemoveItem =
+            Storage.prototype.removeItem;
+
+        const removeItemSpy = vi.spyOn(
+            Storage.prototype,
+            "removeItem",
+        ).mockImplementation(
+            function (this: Storage, key: string) {
+                if (
+                    key === "justice-redact-return-path"
+                ) {
+                    throw new DOMException(
+                        "Storage access denied",
+                        "SecurityError",
+                    );
+                }
+
+                originalRemoveItem.call(this, key);
+            },
+        );
+
         mockedFetchJson.mockResolvedValueOnce({
             userId: "user-123",
             email: "vetter@justice.gov.uk",
             expiresAt:
-                "2026-10-05T00:00:00+00:00",
+                "2026-12-14T00:00:00+00:00",
         });
 
-        render(<ConfirmEmailPage />);
+        try {
+            render(<ConfirmEmailPage />);
 
-        await waitFor(() => {
+            await waitFor(() => {
+                expect(
+                    router.replace,
+                ).toHaveBeenCalledExactlyOnceWith(
+                    "/upload",
+                );
+            });
+
             expect(
-                router.replace,
-            ).toHaveBeenCalledWith(
-                "/review?documentId=document-123",
-            );
-        });
+                getVerificationEmail(),
+            ).toBeNull();
+
+            expect(
+                window.location.hash,
+            ).toBe("");
+        } finally {
+            removeItemSpy.mockRestore();
+        }
     });
 
     it("redirects a verified user without Private Beta access to access denied", async () => {

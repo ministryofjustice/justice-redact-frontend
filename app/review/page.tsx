@@ -1038,6 +1038,7 @@ function ReviewDocument({
                   <ReviewPageHeader
                     pageNumber={page.pageNumber}
                     pageStatus={pageStatuses[page.pageNumber]}
+                    isPreviewMode={isPreviewMode}
                     onExempt={markPageExempted}
                     onDelete={markPageDeleted}
                     onRestore={restorePage}
