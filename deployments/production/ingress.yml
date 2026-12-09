@@ -13,7 +13,22 @@ metadata:
     nginx.ingress.kubernetes.io/whitelist-source-range: "35.176.93.186,18.169.147.172,18.130.148.126,35.176.148.126,51.149.250.0/24,51.149.249.0/29,194.33.249.0/29,51.149.249.32/29,194.33.248.0/29,20.49.214.199/32,20.49.214.228/32,20.26.11.71/32,20.26.11.108/32,51.149.251.0/24,51.149.249.64/29,194.33.192.0/18,128.77.75.67/26,81.105.56.107/27"
 spec:
   ingressClassName: ${INGRESS_CLASS}
+  tls:
+    - hosts:
+        - justice-redact.service.justice.gov.uk
+        - justice-redact.apps.live.cloud-platform.service.justice.gov.uk
+      secretName: justice-redact-frontend-tls
   rules:
+    - host: justice-redact.service.justice.gov.uk
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: justice-redact-frontend
+                port:
+                  number: 80
     - host: justice-redact.apps.live.cloud-platform.service.justice.gov.uk
       http:
         paths:
@@ -24,3 +39,5 @@ spec:
                 name: justice-redact-frontend
                 port:
                   number: 80
+
+#Once cutover to `justice-redact.service.justice.gov.uk` is complete, remove `justice-redact.apps.live.cloud-platform.service.justice.gov.uk` from `certificate.yml` and `ingress.yml` so only the canonical custom domain remains.

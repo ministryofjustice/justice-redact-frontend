@@ -16,6 +16,8 @@ import type {
     ManualDecision,
 } from "../../../app/review/types";
 
+import { useRedactionClickGuard } from "./useRedactionClickGuard";
+
 type RedactionTarget = {
     manualId: string;
     redactionGroupId: string | null;
@@ -114,6 +116,8 @@ export function useRedactionInteractions({
 
     const redactionRemoveMenuRef =
         useRef<HTMLButtonElement | null>(null);
+
+    const redactionClickGuard = useRedactionClickGuard();
 
     function removeManualSelection(
         manualId: string,
@@ -311,10 +315,13 @@ export function useRedactionInteractions({
         );
     }
 
-    function handleRedactionContextMenu(
+    function handleRedactionClick(
         event: ReactMouseEvent<HTMLElement>,
     ): void {
-        if (!isRedactMode) {
+        const isIntentionalClick =
+            redactionClickGuard.consumeClick(event);
+
+        if (!isRedactMode || !isIntentionalClick) {
             return;
         }
 
@@ -355,6 +362,7 @@ export function useRedactionInteractions({
         closeRedactionRemoveMenu,
         handleRedactionMouseOver,
         handleRedactionMouseOut,
-        handleRedactionContextMenu,
+        handleRedactionClick,
+        redactionClickGuard,
     };
 }

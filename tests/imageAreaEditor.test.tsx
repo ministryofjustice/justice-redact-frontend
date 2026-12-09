@@ -382,19 +382,19 @@ describe("Design-aligned image-area editor", () => {
         expect(
             corners?.getAttribute("d"),
         ).toContain(
-            "M 40 44 V 40 H 44",
+            "M 40 45 V 40 H 45",
         );
 
         expect(
             corners?.getAttribute("d"),
         ).toContain(
-            "M 136 40 H 140 V 44",
+            "M 135 40 H 140 V 45",
         );
 
         expect(
             dashes?.getAttribute("d"),
         ).toContain(
-            "M 60 40 H 64",
+            "M 64 40 H 76",
         );
 
         expect(
@@ -430,21 +430,70 @@ describe("Design-aligned image-area editor", () => {
                 ?.map(command => command.trim()) ?? [];
         }
 
-        const initial = moveTo(140);
-        const expanded = moveTo(148);
+        const initial = moveTo(136);
+        const expanded = moveTo(152);
 
-        expect(initial.length).toBeGreaterThan(0);
+        // Separate horizontal and vertical segments.
+        // Horizontal expansion must not reposition
+        // existing dashes along the horizontal edges.
+        const initialHorizontal = initial.filter(
+            command => command.includes(" H "),
+        );
+
+        const expandedHorizontal = expanded.filter(
+            command => command.includes(" H "),
+        );
+
+        const initialVertical = initial.filter(
+            command => command.includes(" V "),
+        );
+
+        const expandedVertical = expanded.filter(
+            command => command.includes(" V "),
+        );
+
+        // Existing horizontal segments remain anchored
+        // to their original image coordinates.
+        expect(initialHorizontal).toEqual([
+            "M 49 40 H 60",
+            "M 49 60 H 60",
+            "M 64 40 H 76",
+            "M 64 60 H 76",
+            "M 80 40 H 92",
+            "M 80 60 H 92",
+            "M 96 40 H 108",
+            "M 96 60 H 108",
+            "M 112 40 H 124",
+            "M 112 60 H 124",
+        ]);
+
+        // Expansion progressively reveals another
+        // dash on each horizontal edge.
+        expect(expandedHorizontal).toEqual([
+            ...initialHorizontal,
+            "M 128 40 H 140",
+            "M 128 60 H 140",
+        ]);
+
+        // The left edge remains stationary.
+        // The right edge moves horizontally, but its
+        // vertical dash positions remain unchanged.
+        expect(initialVertical).toEqual([
+            "M 40 49 V 51",
+            "M 136 49 V 51",
+        ]);
+
+        expect(expandedVertical).toEqual([
+            "M 40 49 V 51",
+            "M 152 49 V 51",
+        ]);
+
         expect(expanded.length).toBeGreaterThan(
             initial.length,
         );
 
-        // Existing visible segments must stay fixed.
-        for (const command of initial) {
-            expect(expanded).toContain(command);
-        }
-
         // Shrinking restores the previous pattern exactly.
-        expect(moveTo(140)).toEqual(initial);
+        expect(moveTo(136)).toEqual(initial);
     });
 
     it("renders a genuine keyboard draft line without a rectangular background", () => {
@@ -615,10 +664,10 @@ describe("Design-aligned image-area editor", () => {
                 ".jr-image-area-draft__corners",
             )?.getAttribute("d");
 
-            // The corner remains 4 CSS pixels long,
+            // The corner remains 5 CSS pixels long,
             // rather than doubling with the image.
             expect(corners).toContain(
-                "M 80 84 V 80 H 84",
+                "M 80 85 V 80 H 85",
             );
 
             unmount();
@@ -635,6 +684,257 @@ describe("Design-aligned image-area editor", () => {
                     "ResizeObserver",
                 );
             }
+        }
+    });
+
+    it("clips white draft strokes to the exterior of the rectangle", () => {
+        const { container } = render(<Harness />);
+        const surface = prepareSurface(container);
+
+        pointerClick(surface, 40, 40);
+
+        fireEvent.pointerMove(surface, {
+            pointerId: 1,
+            pointerType: "mouse",
+            clientX: 140,
+            clientY: 60,
+        });
+
+        const draft = container.querySelector(
+            ".jr-image-area-draft--too-small",
+        );
+
+        expect(draft).not.toBeNull();
+
+        const clip = draft?.querySelector("clipPath");
+        const clipGeometry = clip?.querySelector("path");
+
+        expect(clip).not.toBeNull();
+        expect(clip?.id).toBeTruthy();
+
+        expect(
+            clip?.getAttribute("clipPathUnits"),
+        ).toBe("userSpaceOnUse");
+
+        expect(
+            clipGeometry?.getAttribute("clip-rule"),
+        ).toBe("evenodd");
+
+        // The exterior region includes the image boundary
+        // and excludes the exact draft rectangle.
+        expect(
+            clipGeometry?.getAttribute("d"),
+        ).toBe(
+            "M -8 -8 H 408 V 208 H -8 Z " +
+            "M 40 40 H 140 V 60 H 40 Z",
+        );
+
+        const outer = draft?.querySelector(
+            ".jr-image-area-draft__outer",
+        );
+
+        const inner = draft?.querySelector(
+            ".jr-image-area-draft__inner",
+        );
+
+        const background = draft?.querySelector(
+            ".jr-image-area-draft__background",
+        );
+
+        expect(
+            outer?.getAttribute("clip-path"),
+        ).toBe(`url(#${clip?.id})`);
+
+        // Both decorative white paths are clipped.
+        expect(
+            outer?.querySelector(
+                ".jr-image-area-draft__corners",
+            ),
+        ).not.toBeNull();
+
+        expect(
+            outer?.querySelector(
+                ".jr-image-area-draft__dashes",
+            ),
+        ).not.toBeNull();
+
+        // Neither the dark border nor the background
+        // should be clipped.
+        expect(inner).not.toBeNull();
+        expect(background).not.toBeNull();
+
+        expect(
+            inner?.hasAttribute("clip-path"),
+        ).toBe(false);
+
+        expect(
+            background?.hasAttribute("clip-path"),
+        ).toBe(false);
+    });
+
+    it("updates the exterior clip when the draft reaches an image boundary", () => {
+        const { container } = render(<Harness />);
+        const surface = prepareSurface(container);
+
+        pointerClick(surface, 40, 40);
+
+        fireEvent.pointerMove(surface, {
+            pointerId: 1,
+            pointerType: "mouse",
+            clientX: 140,
+            clientY: 60,
+        });
+
+        const initialClip = container.querySelector(
+            ".jr-image-area-draft--too-small clipPath",
+        );
+
+        expect(initialClip).not.toBeNull();
+
+        const clipId = initialClip?.id;
+
+        fireEvent.pointerMove(surface, {
+            pointerId: 1,
+            pointerType: "mouse",
+            clientX: 400,
+            clientY: 60,
+        });
+
+        const expandedClip = container.querySelector(
+            ".jr-image-area-draft--too-small clipPath",
+        );
+
+        expect(expandedClip?.id).toBe(clipId);
+
+        expect(
+            expandedClip
+                ?.querySelector("path")
+                ?.getAttribute("d"),
+        ).toBe(
+            "M -8 -8 H 408 V 208 H -8 Z " +
+            "M 40 40 H 400 V 60 H 40 Z",
+        );
+
+        // The exterior region still extends beyond
+        // the image's right-hand boundary.
+    });
+
+    it("does not clip single-axis draft lines", () => {
+        const { container } = render(<Harness />);
+        const surface = prepareSurface(container);
+
+        act(() => surface.focus());
+
+        fireEvent.keyDown(surface, {
+            key: "Enter",
+        });
+
+        fireEvent.keyDown(surface, {
+            key: "ArrowRight",
+        });
+
+        const draft = container.querySelector(
+            ".jr-image-area-draft--too-small",
+        );
+
+        expect(draft).not.toBeNull();
+
+        expect(
+            draft?.querySelector("clipPath"),
+        ).toBeNull();
+
+        const outer = draft?.querySelector(
+            ".jr-image-area-draft__outer",
+        );
+
+        expect(outer).not.toBeNull();
+
+        expect(
+            outer?.hasAttribute("clip-path"),
+        ).toBe(false);
+
+        expect(
+            draft?.querySelector(
+                ".jr-image-area-draft__inner line",
+            ),
+        ).not.toBeNull();
+    });
+
+    it("uses independent exterior clipping IDs for multiple images", () => {
+        const { container } = render(
+            <>
+                <div data-testid="first-image">
+                    <Harness />
+                </div>
+                <div data-testid="second-image">
+                    <Harness />
+                </div>
+            </>,
+        );
+
+        const first = container.querySelector(
+            '[data-testid="first-image"]',
+        ) as HTMLElement;
+
+        const second = container.querySelector(
+            '[data-testid="second-image"]',
+        ) as HTMLElement;
+
+        const firstSurface = prepareSurface(first);
+        const secondSurface = prepareSurface(second);
+
+        // Use the pointer-move draft lifecycle without
+        // transferring focus between image surfaces.
+        for (const surface of [
+            firstSurface,
+            secondSurface,
+        ]) {
+            fireEvent.pointerDown(surface, {
+                button: 0,
+                pointerId: 1,
+                isPrimary: true,
+                clientX: 40,
+                clientY: 40,
+            });
+
+            fireEvent.pointerMove(surface, {
+                pointerId: 1,
+                isPrimary: true,
+                clientX: 140,
+                clientY: 60,
+            });
+        }
+
+        const firstClip = first.querySelector("clipPath");
+        const secondClip = second.querySelector("clipPath");
+
+        // Focus changes can cancel an unfinished draft.
+        // If so, verify uniqueness across the two
+        // independently mounted component instances.
+        expect(secondClip?.id).toBeTruthy();
+
+        const secondId = secondClip?.id;
+
+        if (firstClip) {
+            expect(firstClip.id).not.toBe(secondId);
+        } else {
+            pointerClick(firstSurface, 40, 40);
+
+            fireEvent.pointerMove(firstSurface, {
+                pointerId: 1,
+                pointerType: "mouse",
+                clientX: 140,
+                clientY: 60,
+            });
+
+            const restoredFirstClip =
+                first.querySelector("clipPath");
+
+            expect(restoredFirstClip?.id).toBeTruthy();
+
+            expect(
+                restoredFirstClip?.id,
+            ).not.toBe(secondId);
         }
     });
 
