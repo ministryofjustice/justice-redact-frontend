@@ -514,7 +514,7 @@ test("waits for an in-flight autosave before sending the final Apply request", a
     }
 });
 
-test("blocks Review when persisted decisions cannot be loaded", async ({
+test("blocks Review when persisted decisions fail with a non-retryable error", async ({
     page,
 }) => {
     const state = await mockReview(page, {
@@ -538,7 +538,7 @@ test("blocks Review when persisted decisions cannot be loaded", async ({
                     detail:
                         "Unable to load saved redaction decisions",
                 },
-                503,
+                422,
             );
         },
     );
@@ -1072,5 +1072,425 @@ test("end-of-document bar fits its container at narrow viewport widths", async (
         ).toBeLessThanOrEqual(
             geometry.clientWidth + 1,
         );
+    }
+});
+
+
+async function expectConnectionInterrupted(page: Page) {
+    const dialog = page.getByRole("dialog", {
+        name: "There is a problem connecting to Justice Redact",
+    });
+
+    await expect(dialog).toBeVisible();
+
+    await expect(
+        page.getByRole("dialog"),
+    ).toHaveCount(1);
+
+    await expect(
+        page.locator(".govuk-error-summary"),
+    ).toHaveCount(0);
+
+    await expect.poll(() => page.evaluate(() => {
+        const activeDialog =
+            document.querySelector('[role="dialog"]');
+
+        return Boolean(
+            activeDialog?.contains(document.activeElement),
+        );
+    })).toBe(true);
+
+    return dialog;
+}
+
+
+async function closeRecoveredConnection(page: Page) {
+    const restored = page.getByRole("dialog", {
+        name: "Your connection has been restored",
+    });
+
+    await expect(restored).toBeVisible({
+        timeout: 15_000,
+    });
+
+    await expect(
+        page.locator(".govuk-error-summary"),
+    ).toHaveCount(0);
+
+    await restored.getByRole("button", {
+        name: "Close window",
+        exact: true,
+    }).click();
+
+    await expect(restored).toHaveCount(0);
+
+    await expect(
+        page.locator(".govuk-error-summary"),
+    ).toHaveCount(0);
+}
+
+
+test("shows the connection modal when browser networking is genuinely offline", async ({
+    page,
+}) => {
+    const state = await mockReview(page);
+
+    await openReview(page);
+
+    await expect(page.getByRole("button", {
+        name: "Delete page 1",
+        exact: true,
+    })).toBeVisible();
+
+    try {
+        await page.context().setOffline(true);
+
+        await expect.poll(
+            () => page.evaluate(() => navigator.onLine),
+        ).toBe(false);
+
+        const interrupted =
+            await expectConnectionInterrupted(page);
+
+        await expect(interrupted).toContainText(
+            "Your work has been saved",
+        );
+
+        await page.keyboard.press("Escape");
+
+        await expect(interrupted).toBeVisible();
+
+        expect(state.applies).toHaveLength(0);
+
+        await page.context().setOffline(false);
+
+        await closeRecoveredConnection(page);
+
+        await expect(page.getByRole("button", {
+            name: "Delete page 1",
+            exact: true,
+        })).toBeVisible();
+
+        expect(state.saves).toHaveLength(0);
+    } finally {
+        await page.context().setOffline(false);
+    }
+});
+
+
+test("recovers an interrupted Review data request without displaying an error summary", async ({
+    page,
+}) => {
+    await mockReview(page);
+
+    const reviewUrl =
+        `${API_BASE_URL}/documents/${DOCUMENT_ID}/review`;
+
+    let attempts = 0;
+
+    await page.route(reviewUrl, async route => {
+        if (route.request().method() !== "GET") {
+            await route.fallback();
+            return;
+        }
+
+        attempts += 1;
+
+        if (attempts === 1) {
+            // Simulate a genuine request-level network failure
+            // while navigator.onLine remains true.
+            await route.abort("failed");
+            return;
+        }
+
+        await route.fallback();
+    });
+
+    await page.goto(
+        `/review?documentId=${DOCUMENT_ID}`,
+    );
+
+    await expectConnectionInterrupted(page);
+
+    expect(
+        await page.evaluate(() => navigator.onLine),
+    ).toBe(true);
+
+    await closeRecoveredConnection(page);
+
+    expect(attempts).toBe(2);
+
+    await expect(page.getByRole("button", {
+        name: "Delete page 1",
+        exact: true,
+    })).toBeVisible();
+});
+
+
+test("recovers a failed Review page batch while the browser remains online", async ({
+    page,
+}) => {
+    const state = await mockReview(page);
+
+    const pagesUrl =
+        `${API_BASE_URL}/documents/${DOCUMENT_ID}/review/pages?pageStart=1&pageEnd=1`;
+
+    let attempts = 0;
+
+    await page.route(pagesUrl, async route => {
+        if (route.request().method() !== "GET") {
+            await route.fallback();
+            return;
+        }
+
+        attempts += 1;
+
+        if (attempts === 1) {
+            await fulfillJson(
+                route,
+                { detail: "Temporary page-loading failure" },
+                503,
+            );
+
+            return;
+        }
+
+        await route.fallback();
+    });
+
+    await page.goto(
+        `/review?documentId=${DOCUMENT_ID}`,
+    );
+
+    await expectConnectionInterrupted(page);
+
+    expect(
+        await page.evaluate(() => navigator.onLine),
+    ).toBe(true);
+
+    await closeRecoveredConnection(page);
+
+    expect(attempts).toBe(2);
+
+    await expect(page.getByRole("button", {
+        name: "Delete page 1",
+        exact: true,
+    })).toBeVisible();
+
+    expect(state.applies).toHaveLength(0);
+});
+
+
+test("recovers a failed Find request without opening a competing modal", async ({
+    page,
+}) => {
+    await mockReview(page);
+
+    const searchUrl =
+        `${API_BASE_URL}/documents/${DOCUMENT_ID}/review/search`;
+
+    let attempts = 0;
+
+    await page.route(searchUrl, async route => {
+        if (route.request().method() !== "GET") {
+            await route.fallback();
+            return;
+        }
+
+        attempts += 1;
+
+        if (attempts === 1) {
+            await fulfillJson(
+                route,
+                { detail: "Temporary search failure" },
+                503,
+            );
+
+            return;
+        }
+
+        await route.fallback();
+    });
+
+    await openReview(page);
+
+    await page.getByRole("button", {
+        name: "Find",
+        exact: true,
+    }).click();
+
+    await page.getByRole("menuitem", {
+        name: "Find and redact",
+        exact: true,
+    }).click();
+
+    await expectConnectionInterrupted(page);
+
+    await closeRecoveredConnection(page);
+
+    expect(attempts).toBe(2);
+
+    // An interrupted Find action must not automatically reopen.
+    await expect(
+        page.getByRole("dialog"),
+    ).toHaveCount(0);
+
+    await page.getByRole("button", {
+        name: "Find",
+        exact: true,
+    }).click();
+
+    await page.getByRole("menuitem", {
+        name: "Find and redact",
+        exact: true,
+    }).click();
+
+    await expect(
+        page.getByRole("dialog"),
+    ).toBeVisible();
+
+    // Successfully recovered search data must be reused.
+    expect(attempts).toBe(2);
+});
+
+
+test("automatically recovers a failed initial decision load", async ({
+    page,
+}) => {
+    const state = await mockReview(page, {
+        initialRevision: 4,
+        initialDecisions: [deletedPageDecision],
+    });
+
+    const decisionsUrl =
+        `${API_BASE_URL}/documents/${DOCUMENT_ID}/redaction-decisions`;
+
+    let failedLoads = 0;
+    let databaseAvailable = false;
+
+    await page.route(decisionsUrl, async route => {
+        if (
+            route.request().method() !== "GET" ||
+            databaseAvailable
+        ) {
+            await route.fallback();
+            return;
+        }
+
+        failedLoads += 1;
+
+        await fulfillJson(
+            route,
+            { detail: "Temporary database failure" },
+            503,
+        );
+    });
+
+    await page.goto(
+        `/review?documentId=${DOCUMENT_ID}`,
+    );
+
+    const interrupted =
+        await expectConnectionInterrupted(page);
+
+    await expect(interrupted).toContainText(
+        "We could not check whether your work has been saved",
+    );
+
+    expect(failedLoads).toBeGreaterThan(0);
+
+    // Keep the database unavailable until the active Review
+    // session has visibly acknowledged the interruption.
+    databaseAvailable = true;
+
+    await closeRecoveredConnection(page);
+
+    await expect(page.getByRole("button", {
+        name: "Restore page 1",
+        exact: true,
+    })).toBeVisible();
+
+    expect(state.saves).toHaveLength(0);
+    expect(failedLoads).toBeGreaterThan(0);
+});
+
+
+test("does not announce restoration before dependent Review pages load", async ({
+    page,
+}) => {
+    await mockReview(page);
+
+    const reviewUrl =
+        `${API_BASE_URL}/documents/${DOCUMENT_ID}/review`;
+
+    const pagesUrl =
+        `${API_BASE_URL}/documents/${DOCUMENT_ID}/review/pages?pageStart=1&pageEnd=1`;
+
+    let metadataAvailable = false;
+    let pageRequestStarted = false;
+
+    let releasePageRequest = () => {};
+
+    const pageRequestGate = new Promise<void>(resolve => {
+        releasePageRequest = resolve;
+    });
+
+    await page.route(reviewUrl, async route => {
+        if (
+            route.request().method() !== "GET" ||
+            metadataAvailable
+        ) {
+            await route.fallback();
+            return;
+        }
+
+        await fulfillJson(
+            route,
+            { detail: "Temporary Review failure" },
+            503,
+        );
+    });
+
+    await page.route(pagesUrl, async route => {
+        if (route.request().method() === "GET") {
+            pageRequestStarted = true;
+            await pageRequestGate;
+        }
+
+        await route.fallback();
+    });
+
+    try {
+        await page.goto(
+            `/review?documentId=${DOCUMENT_ID}`,
+        );
+
+        await expectConnectionInterrupted(page);
+
+        metadataAvailable = true;
+
+        await expect.poll(
+            () => pageRequestStarted,
+            { timeout: 15_000 },
+        ).toBe(true);
+
+        await expect(page.getByRole("dialog", {
+            name: "There is a problem connecting to Justice Redact",
+        })).toBeVisible();
+
+        await expect(page.getByRole("dialog", {
+            name: "Your connection has been restored",
+        })).toHaveCount(0);
+
+        releasePageRequest();
+
+        await closeRecoveredConnection(page);
+
+        await expect(page.getByRole("button", {
+            name: "Delete page 1",
+            exact: true,
+        })).toBeVisible();
+    } finally {
+        releasePageRequest();
     }
 });

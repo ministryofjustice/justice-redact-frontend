@@ -16,6 +16,7 @@ import {
 type ConnectionStatusModalProps = {
     connectionState: ReviewConnectionState;
     hasUnconfirmedDecisions: boolean;
+    hasConfirmedSavedState?: boolean;
     resumeExpiresAt: string | null;
     onClose: () => void;
 };
@@ -63,6 +64,7 @@ function ConnectionStatusIcon({
 export default function ConnectionStatusModal({
     connectionState,
     hasUnconfirmedDecisions,
+    hasConfirmedSavedState = true,
     resumeExpiresAt,
     onClose,
 }: ConnectionStatusModalProps) {
@@ -82,7 +84,9 @@ export default function ConnectionStatusModal({
         ? "You can close this window and continue using Justice Redact"
         : hasUnconfirmedDecisions
             ? "Your latest changes may not have been saved"
-            : "Your work has been saved";
+            : hasConfirmedSavedState
+                ? "Your work has been saved"
+                : "We could not check whether your work has been saved";
 
     const formattedExpiry =
         formatDocumentResumeExpiry(resumeExpiresAt);

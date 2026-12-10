@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 
 import type { ReviewResponse } from "./types";
+
+import {
+    directReviewRead,
+    type ReviewRead,
+} from "./reviewRead";
 import {
     getCachedReviewData,
     loadReviewData,
@@ -9,6 +14,7 @@ import {
 export function useReviewData(
     documentId: string | null,
     enabled = true,
+    runReviewRead: ReviewRead = directReviewRead,
 ) {
     const [data, setData] = useState<ReviewResponse | null>(() =>
         enabled && documentId
@@ -50,7 +56,9 @@ export function useReviewData(
                 setError(null);
                 setData(null);
 
-                const result = await loadReviewData(documentId);
+                const result = await runReviewRead(
+                    () => loadReviewData(documentId),
+                );
 
                 if (!isActive) return;
 
@@ -75,7 +83,7 @@ export function useReviewData(
         return () => {
             isActive = false;
         };
-    }, [documentId, enabled]);
+    }, [documentId, enabled, runReviewRead]);
 
     return {
         data,

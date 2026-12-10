@@ -11,11 +11,17 @@ import type {
     ReviewPageData,
 } from "../../../app/review/types";
 
+import {
+    directReviewRead,
+    type ReviewRead,
+} from "../../../app/review/reviewRead";
+
 const alwaysAllowOpen = () => true;
 
 export function useReviewFindWorkflows(
     documentId: string | null,
     canOpen: () => boolean = alwaysAllowOpen,
+    runReviewRead: ReviewRead = directReviewRead,
 ) {
     const openGenerationRef = useRef(0);
 
@@ -86,7 +92,9 @@ export function useReviewFindWorkflows(
             setSearchError(null);
 
             const pages =
-                await loadReviewSearchPages(documentId);
+                await runReviewRead(
+                    () => loadReviewSearchPages(documentId),
+                );
 
             setSearchPages(pages);
 
@@ -102,7 +110,7 @@ export function useReviewFindWorkflows(
         } finally {
             setIsSearchLoading(false);
         }
-    }, [documentId, searchPages]);
+    }, [documentId, searchPages, runReviewRead]);
 
     const openFindAndRedact = useCallback(async () => {
         if (!canOpen()) return;

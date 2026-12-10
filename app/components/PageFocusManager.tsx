@@ -24,6 +24,15 @@ export default function PageFocusManager() {
         function focusPageContent(): boolean {
             if (!main) return false;
 
+            if (
+                main.closest("[inert]") ||
+                document.querySelector(
+                    '[role="dialog"][aria-modal="true"]',
+                )
+            ) {
+                return true;
+            }
+
             // Respect focus already managed by the current page.
             if (main.contains(document.activeElement)) {
                 return true;

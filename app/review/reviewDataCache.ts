@@ -28,6 +28,8 @@ const reviewPagesRequests =
 
 const MAX_CACHED_REVIEW_PAGE_BATCHES = 3;
 
+const REVIEW_READ_TIMEOUT_MS = 30_000;
+
 const reviewSearchCache =
     new Map<string, ReviewPageData[]>();
 
@@ -160,6 +162,7 @@ export function loadReviewData(
         `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentId}/review`,
         {
             cache: "no-store",
+            signal: AbortSignal.timeout(REVIEW_READ_TIMEOUT_MS),
         }
     )
         .then((result) => {
@@ -236,6 +239,7 @@ export function loadReviewPages(
             `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentId}/review/pages?${query.toString()}`,
             {
                 cache: "no-store",
+                signal: AbortSignal.timeout(REVIEW_READ_TIMEOUT_MS),
             }
         )
             .then((result) => {
@@ -301,6 +305,7 @@ export function loadReviewSearchPages(
             `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentId}/review/search`,
             {
                 cache: "no-store",
+                signal: AbortSignal.timeout(REVIEW_READ_TIMEOUT_MS),
             }
         )
             .then((result) => {

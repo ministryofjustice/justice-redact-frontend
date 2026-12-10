@@ -387,3 +387,24 @@ describe("non-dismissible reusable modal", () => {
         expect(onClose).not.toHaveBeenCalled();
     });
 });
+
+
+it("does not claim saved work before persisted decisions have been loaded", () => {
+    render(
+        <ConnectionStatusModal
+            connectionState="interrupted"
+            hasUnconfirmedDecisions={false}
+            hasConfirmedSavedState={false}
+            resumeExpiresAt={EXPIRY}
+            onClose={vi.fn()}
+        />,
+    );
+
+    expect(screen.queryByText(
+        "Your work has been saved",
+    )).toBeNull();
+
+    expect(screen.getByText(
+        "We could not check whether your work has been saved",
+    )).toBeTruthy();
+});

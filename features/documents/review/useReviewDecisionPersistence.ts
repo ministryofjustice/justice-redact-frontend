@@ -68,6 +68,21 @@ export function useReviewDecisionPersistence(
         };
     }, [documentId, hasReviewData]);
 
+    const runReviewRead = useCallback(
+        <T,>(operation: () => Promise<T>): Promise<T> => {
+            const coordinator = coordinatorRef.current;
+
+            if (!coordinator) {
+                return Promise.reject(new Error(
+                    "Review connection management is not ready.",
+                ));
+            }
+
+            return coordinator.runReviewRead(operation);
+        },
+        [],
+    );
+
     const setManualSelections: Dispatch<
         SetStateAction<ManualDecision[]>
     > = useCallback(action => {
@@ -139,6 +154,7 @@ export function useReviewDecisionPersistence(
 
     return {
         ...view,
+        runReviewRead,
         setManualSelections,
         setPageStatuses,
         addImageAreaDecision,

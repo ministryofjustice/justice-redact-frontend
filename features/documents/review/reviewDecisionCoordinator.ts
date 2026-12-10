@@ -35,7 +35,14 @@ import type {
     SetStateAction,
 } from "react";
 
+type RecoverableReviewRead = {
+    attempt: () => Promise<void>;
+    cancel: (reason: unknown) => void;
+};
+
 export const AUTOSAVE_DELAY_MS = 500;
+
+const BROWSER_CONNECTIVITY_CHECK_MS = 1_000;
 export const CONNECTION_RETRY_DELAY_MS = 5_000;
 export const DECISION_REQUEST_TIMEOUT_MS = 10_000;
 
@@ -78,7 +85,7 @@ const SAVE_ERROR_MESSAGE =
     "Unable to save redaction decisions. " +
     "Your latest changes may not have been saved.";
 
-class DecisionConflictError extends Error {}
+class DecisionConflictError extends Error { }
 
 export function createInitialPersistenceView():
     DecisionPersistenceView {
@@ -202,6 +209,10 @@ export function createReviewDecisionCoordinator(
     let activeOperation: Promise<void> | null = null;
     let activeController: AbortController | null = null;
 
+    const reviewReads = new Set<RecoverableReviewRead>();
+
+    let lastBrowserOnline = navigator.onLine;
+
     function hasPendingChanges(): boolean {
         return acknowledgedSnapshot !== null &&
             !snapshotsEqual(
@@ -250,6 +261,11 @@ export function createReviewDecisionCoordinator(
     }
 
     function canInteract(): boolean {
+        if (!disposed && navigator.onLine === false) {
+            interruptConnection();
+            return false;
+        }
+
         return !disposed &&
             view.hasLoadedPersistedDecisions &&
             view.connectionState === "connected" &&
@@ -260,6 +276,11 @@ export function createReviewDecisionCoordinator(
     }
 
     function isConnectionBlocked(): boolean {
+        if (!disposed && navigator.onLine === false) {
+            interruptConnection();
+            return true;
+        }
+
         return view.connectionState !== "connected" ||
             view.terminalError !== null ||
             requiresRefresh;
@@ -431,10 +452,149 @@ export function createReviewDecisionCoordinator(
         );
     }
 
+    function cancelReviewReads(reason: unknown) {
+        for (const read of [...reviewReads]) {
+            read.cancel(reason);
+        }
+    }
+
+    function runReviewRead<T>(
+        operation: () => Promise<T>,
+    ): Promise<T> {
+        if (disposed) {
+            return Promise.reject(new DOMException(
+                "Review session disposed.",
+                "AbortError",
+            ));
+        }
+
+        return new Promise<T>((resolve, reject) => {
+            let finished = false;
+            let inFlight: Promise<void> | null = null;
+
+            function finish(): boolean {
+                if (finished) return false;
+
+                finished = true;
+                reviewReads.delete(read);
+
+                return true;
+            }
+
+            const read: RecoverableReviewRead = {
+                cancel(reason) {
+                    if (finish()) {
+                        reject(reason);
+                    }
+                },
+
+                attempt() {
+                    if (finished) {
+                        return Promise.resolve();
+                    }
+
+                    if (inFlight !== null) {
+                        return inFlight;
+                    }
+
+                    const attempt: Promise<void> =
+                        Promise.resolve()
+                            .then(() => {
+                                ensureActive();
+                                return operation();
+                            })
+                            .then(result => {
+                                if (finish()) {
+                                    resolve(result);
+                                }
+                            })
+                            .catch(error => {
+                                if (finished || disposed) {
+                                    return;
+                                }
+
+                                if (
+                                    isRetryableFailure(error) &&
+                                    !view.hasDecisionConflict &&
+                                    !view.terminalError &&
+                                    !requiresRefresh
+                                ) {
+                                    interruptConnection();
+
+                                    // Keep the original read pending.
+                                    // Its consumer receives no network
+                                    // error while recovery is possible.
+                                    throw error;
+                                }
+
+                                read.cancel(error);
+
+                                // A missing Review resource can also
+                                // return 404, so retain its normal
+                                // resource-specific error handling.
+                                const terminalError =
+                                    getTerminalError(error);
+
+                                if (
+                                    terminalError === 403 ||
+                                    terminalError === "resume-link-expired" ||
+                                    (
+                                        error instanceof ApiError &&
+                                        error.status === 401
+                                    )
+                                ) {
+                                    handleFailure(error, true);
+                                    throw error;
+                                }
+                            })
+                            .finally(() => {
+                                if (inFlight === attempt) {
+                                    inFlight = null;
+                                }
+                            });
+
+                    inFlight = attempt;
+
+                    return attempt;
+                },
+            };
+
+            reviewReads.add(read);
+
+            if (
+                view.connectionState === "interrupted" ||
+                navigator.onLine === false
+            ) {
+                interruptConnection();
+
+                if (view.connectionState !== "interrupted") {
+                    read.cancel(new Error(
+                        "Review connection cannot be recovered.",
+                    ));
+                }
+
+                return;
+            }
+
+            void read.attempt().catch(() => {
+                // A retryable read remains registered for recovery.
+            });
+        });
+    }
+
+    async function recoverReviewReads() {
+        while (reviewReads.size > 0) {
+            ensureActive();
+
+            await Promise.all(
+                [...reviewReads].map(read => read.attempt()),
+            );
+        }
+    }
+
     function interruptConnection() {
         if (
             disposed ||
-            !view.hasLoadedPersistedDecisions ||
             view.hasDecisionConflict ||
             requiresRefresh ||
             view.terminalError
@@ -460,6 +620,10 @@ export function createReviewDecisionCoordinator(
             hasDecisionConflict: true,
             decisionSaveError: CONFLICT_MESSAGE,
         });
+
+        cancelReviewReads(new DecisionConflictError(
+            CONFLICT_MESSAGE,
+        ));
     }
 
     function handleFailure(
@@ -510,11 +674,18 @@ export function createReviewDecisionCoordinator(
         publish({
             connectionState: "connected",
             terminalError,
+            decisionLoadError:
+                view.decisionLoadError ||
+                (recovering && !view.hasLoadedPersistedDecisions),
             decisionSaveError: recovering
                 ? SAVE_ERROR_MESSAGE +
-                    " Refresh the page to load saved decisions."
+                " Refresh the page to load saved decisions."
                 : SAVE_ERROR_MESSAGE,
         });
+
+        if (recovering || terminalError) {
+            cancelReviewReads(error);
+        }
     }
 
     function runExclusive(
@@ -582,7 +753,7 @@ export function createReviewDecisionCoordinator(
                     handleFailure(error, false);
                     throw error;
                 }
-            }).catch(() => {});
+            }).catch(() => { });
         }, AUTOSAVE_DELAY_MS);
     }
 
@@ -664,77 +835,94 @@ export function createReviewDecisionCoordinator(
 
     async function recover() {
         const generation = connectionGeneration;
-        const persisted = await readSavedState();
 
-        if (
-            recoveryConflictRevision !== null &&
-            persisted.revision === recoveryConflictRevision
-        ) {
-            // A revision conflict followed by an unchanged
-            // authoritative revision is inconsistent. Stop
-            // retrying rather than enter an infinite loop.
-            throw new DecisionConflictError();
+        function recoveryStillCurrent(): boolean {
+            return !disposed &&
+                view.connectionState === "interrupted" &&
+                !view.hasDecisionConflict &&
+                !view.terminalError &&
+                !requiresRefresh &&
+                generation === connectionGeneration &&
+                navigator.onLine !== false;
         }
 
-        const uncertain = interruptedSave;
+        const persisted = await readSavedState();
 
-        if (uncertain) {
-            const matchesInterrupted = snapshotsEqual(
-                persisted.snapshot,
-                uncertain.snapshot,
-            );
+        if (!recoveryStillCurrent()) return;
 
-            const originalRevision =
-                uncertain.expectedRevision;
-
+        if (!view.hasLoadedPersistedDecisions) {
+            acceptInitialSavedState(persisted);
+        } else {
             if (
-                persisted.revision === originalRevision + 1 &&
-                matchesInterrupted
+                recoveryConflictRevision !== null &&
+                persisted.revision === recoveryConflictRevision
             ) {
-                // The original PUT committed successfully,
-                // but its acknowledgement was lost.
-                acknowledge(
-                    uncertain.snapshot,
-                    persisted.revision,
-                );
-            } else if (
-                persisted.revision === originalRevision &&
-                acknowledgedSnapshot !== null &&
-                snapshotsEqual(
+                // A revision conflict followed by an unchanged
+                // authoritative revision is inconsistent. Stop
+                // retrying rather than enter an infinite loop.
+                throw new DecisionConflictError();
+            }
+
+            const uncertain = interruptedSave;
+
+            if (uncertain) {
+                const matchesInterrupted = snapshotsEqual(
                     persisted.snapshot,
-                    acknowledgedSnapshot,
-                )
-            ) {
-                if (matchesInterrupted) {
-                    // A no-op save was already satisfied.
+                    uncertain.snapshot,
+                );
+
+                const originalRevision =
+                    uncertain.expectedRevision;
+
+                if (
+                    persisted.revision === originalRevision + 1 &&
+                    matchesInterrupted
+                ) {
+                    // The original PUT committed successfully,
+                    // but its acknowledgement was lost.
                     acknowledge(
                         uncertain.snapshot,
                         persisted.revision,
                     );
+                } else if (
+                    persisted.revision === originalRevision &&
+                    acknowledgedSnapshot !== null &&
+                    snapshotsEqual(
+                        persisted.snapshot,
+                        acknowledgedSnapshot,
+                    )
+                ) {
+                    if (matchesInterrupted) {
+                        // A no-op save was already satisfied.
+                        acknowledge(
+                            uncertain.snapshot,
+                            persisted.revision,
+                        );
+                    } else {
+                        // The original write has not committed.
+                        // Replay it with its original revision.
+                        await writeSnapshot(
+                            uncertain.snapshot,
+                            originalRevision,
+                        );
+                    }
                 } else {
-                    // The original write has not committed.
-                    // Replay it with its original revision.
-                    await writeSnapshot(
-                        uncertain.snapshot,
-                        originalRevision,
-                    );
+                    throw new DecisionConflictError();
                 }
-            } else {
+            } else if (
+                persisted.revision !== revision ||
+                acknowledgedSnapshot === null ||
+                !snapshotsEqual(
+                    persisted.snapshot,
+                    acknowledgedSnapshot,
+                )
+            ) {
                 throw new DecisionConflictError();
             }
-        } else if (
-            persisted.revision !== revision ||
-            acknowledgedSnapshot === null ||
-            !snapshotsEqual(
-                persisted.snapshot,
-                acknowledgedSnapshot,
-            )
-        ) {
-            throw new DecisionConflictError();
         }
 
-        // Changes made while the original save was in flight
-        // may not have been part of that request.
+        if (!recoveryStillCurrent()) return;
+
         if (hasPendingChanges()) {
             await writeSnapshot(
                 currentSnapshot,
@@ -753,7 +941,13 @@ export function createReviewDecisionCoordinator(
             );
         }
 
-        if (generation !== connectionGeneration) {
+        if (!recoveryStillCurrent()) return;
+
+        await recoverReviewReads();
+
+        if (!recoveryStillCurrent()) return;
+
+        if (reviewReads.size > 0) {
             throw new ApiError(
                 "Connection changed during recovery.",
                 null,
@@ -780,14 +974,27 @@ export function createReviewDecisionCoordinator(
             return;
         }
 
+        if (navigator.onLine === false) {
+            scheduleRecovery();
+            return;
+        }
+
         void runExclusive(async () => {
             try {
                 await recover();
             } catch (error) {
-                handleFailure(error, true);
+                if (
+                    view.connectionState === "interrupted" &&
+                    !view.terminalError &&
+                    !requiresRefresh &&
+                    !view.hasDecisionConflict
+                ) {
+                    handleFailure(error, true);
+                }
+
                 throw error;
             }
-        }).catch(() => {});
+        }).catch(() => { });
     }
 
     function scheduleRecovery() {
@@ -807,11 +1014,14 @@ export function createReviewDecisionCoordinator(
     }
 
     function handleOffline() {
+        lastBrowserOnline = navigator.onLine;
         connectionGeneration += 1;
         interruptConnection();
     }
 
     function handleOnline() {
+        lastBrowserOnline = navigator.onLine;
+
         if (view.connectionState === "interrupted") {
             startRecovery();
         }
@@ -822,6 +1032,11 @@ export function createReviewDecisionCoordinator(
             disposed ||
             view.connectionState !== "restored"
         ) {
+            return;
+        }
+
+        if (navigator.onLine === false) {
+            interruptConnection();
             return;
         }
 
@@ -842,8 +1057,6 @@ export function createReviewDecisionCoordinator(
             );
         }
 
-        // Keep autosave and user mutations out of the
-        // save-before-Apply / Apply POST sequence.
         applyReserved = true;
         clearAutosave();
 
@@ -880,8 +1093,6 @@ export function createReviewDecisionCoordinator(
                 );
             }
 
-            // Retain the existing explicit save-before-Apply
-            // behaviour, including unchanged snapshots.
             await runExclusive(async () => {
                 try {
                     await writeSnapshot(
@@ -928,40 +1139,85 @@ export function createReviewDecisionCoordinator(
         }
     }
 
+    function acceptInitialSavedState(
+        persisted: Awaited<ReturnType<typeof readSavedState>>,
+    ) {
+        currentSnapshot = persisted.snapshot;
+        acknowledgedSnapshot = persisted.snapshot;
+        revision = persisted.revision;
+
+        publish({
+            ...persisted.restored,
+            hasLoadedPersistedDecisions: true,
+            decisionLoadError: false,
+        });
+    }
+
     async function load() {
         publish();
 
-        try {
-            const persisted = await readSavedState();
-
-            currentSnapshot = persisted.snapshot;
-            acknowledgedSnapshot = persisted.snapshot;
-            revision = persisted.revision;
-
-            publish({
-                ...persisted.restored,
-                hasLoadedPersistedDecisions: true,
-                decisionLoadError: false,
-            });
-
-            if (navigator.onLine === false) {
-                interruptConnection();
-            }
-        } catch (error) {
-            if (disposed) return;
-
-            publish({
-                decisionLoadError: true,
-                terminalError: getTerminalError(error),
-            });
+        if (navigator.onLine === false) {
+            interruptConnection();
+            return;
         }
+
+        await runExclusive(async () => {
+            try {
+                const persisted = await readSavedState();
+
+                acceptInitialSavedState(persisted);
+
+                if (navigator.onLine === false) {
+                    interruptConnection();
+                }
+            } catch (error) {
+                if (disposed) return;
+
+                if (isRetryableFailure(error)) {
+                    interruptConnection();
+                    return;
+                }
+
+                requiresRefresh = true;
+                clearRecovery();
+
+                publish({
+                    connectionState: "connected",
+                    decisionLoadError: true,
+                    terminalError: getTerminalError(error),
+                });
+
+                cancelReviewReads(error);
+            }
+        });
     }
 
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
 
+    const connectivityTimer = setInterval(() => {
+        const online = navigator.onLine;
+
+        if (online === lastBrowserOnline) {
+            return;
+        }
+
+        if (online) {
+            handleOnline();
+        } else {
+            handleOffline();
+        }
+    }, BROWSER_CONNECTIVITY_CHECK_MS);
+
     function dispose() {
         disposed = true;
+
+        clearInterval(connectivityTimer);
+
+        cancelReviewReads(new DOMException(
+            "Review session disposed.",
+            "AbortError",
+        ));
 
         clearAutosave();
         clearRecovery();
@@ -982,6 +1238,7 @@ export function createReviewDecisionCoordinator(
     return {
         load,
         dispose,
+        runReviewRead,
         canInteract,
         isConnectionBlocked,
         setManualSelections,

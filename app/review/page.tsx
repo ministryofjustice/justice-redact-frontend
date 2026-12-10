@@ -111,23 +111,8 @@ function ReviewDocument({
 
   const hasScrolledToEndRef = useRef(false);
 
-  const { data, isLoading, error } = useReviewData(documentId);
-
-  const isReturnToEndReady =
-    !returnToEnd || Boolean(data);
-
-  const initialRangeStart =
-    returnToEnd && data
-      ? Math.floor(
-          Math.max(0, data.summary.totalPages - 1) /
-            PAGES_PER_BATCH
-        ) * PAGES_PER_BATCH
-      : 0;
-
-  const selectedRangeStart =
-    selectedRangeStartOverride ?? initialRangeStart;
-
   const {
+    runReviewRead,
     manualSelections,
     setManualSelections,
     addImageAreaDecision,
@@ -149,8 +134,29 @@ function ReviewDocument({
     isConnectionBlocked,
   } = useReviewDecisionPersistence(
     documentId,
-    Boolean(data),
+    Boolean(documentId),
   );
+
+  const { data, isLoading, error } = useReviewData(
+    documentId,
+    true,
+    runReviewRead,
+  );
+
+  const isReturnToEndReady =
+    !returnToEnd || Boolean(data);
+
+  const initialRangeStart =
+    returnToEnd && data
+      ? Math.floor(
+        Math.max(0, data.summary.totalPages - 1) /
+        PAGES_PER_BATCH
+      ) * PAGES_PER_BATCH
+      : 0;
+
+  const selectedRangeStart =
+    selectedRangeStartOverride ?? initialRangeStart;
+
   const [reviewMode, setReviewMode] = useState<ReviewMode>("redact");
   const {
     isApplyingRedactions,
@@ -195,6 +201,7 @@ function ReviewDocument({
   } = useReviewFindWorkflows(
     documentId,
     canInteract,
+    runReviewRead,
   );
 
   useEffect(() => {
@@ -208,15 +215,11 @@ function ReviewDocument({
   ]);
 
   function handleDismissConnectionRestored() {
-    // Do not reopen previously interrupted review dialogs.
     cancelFindWorkflows();
     setIsQuickHelpOpen(false);
 
     dismissConnectionRestored();
 
-    // Existing modal cleanup normally restores focus.
-    // Provide a fallback when its original trigger no
-    // longer exists, for example after a bulk redaction.
     window.requestAnimationFrame(() => {
       if (document.activeElement === document.body) {
         document
@@ -245,8 +248,20 @@ function ReviewDocument({
     documentId,
     requestedPageStart,
     requestedPageEnd,
-    Boolean(data) && isReturnToEndReady
+    Boolean(data) && isReturnToEndReady,
+    runReviewRead,
   );
+
+  const displayedConnectionState =
+    connectionState === "restored" &&
+      (
+        isLoading ||
+        isPagesLoading ||
+        isSearchLoading ||
+        (!data && !error)
+      )
+      ? "interrupted"
+      : connectionState;
 
   usePageTitle(
     "Make redactions",
@@ -318,7 +333,7 @@ function ReviewDocument({
       pagesError ||
       !isLastBatch ||
       visiblePages[visiblePages.length - 1]?.pageNumber !==
-        data.summary.totalPages
+      data.summary.totalPages
     ) {
       return;
     }
@@ -931,7 +946,11 @@ function ReviewDocument({
     );
   }
 
-  if (data && !hasLoadedPersistedDecisions) {
+  if (
+    data &&
+    !hasLoadedPersistedDecisions &&
+    !isReviewInteractionLocked
+  ) {
     return null;
   }
 
@@ -939,45 +958,45 @@ function ReviewDocument({
     <div className="jr-review-root">
       {redactionRemoveMenu &&
         !isReviewInteractionLocked && (
-        <button
-          ref={redactionRemoveMenuRef}
-          type="button"
-          className="jr-redaction-remove-menu"
-          aria-label="Remove redaction"
-          title="Remove redaction"
-          style={{
-            position: "fixed",
-            left: `var(--jr-remove-menu-x, ${redactionRemoveMenu.x}px)`,
-            top: `var(--jr-remove-menu-y, ${redactionRemoveMenu.y}px)`,
-            zIndex: 20,
-          }}
-          onMouseEnter={() => {
-            setManualRedactionHover(
-              redactionRemoveMenu.manualId,
-              redactionRemoveMenu.redactionGroupId,
-              true
-            );
-          }}
-          onMouseLeave={() => {
-            setManualRedactionHover(
-              redactionRemoveMenu.manualId,
-              redactionRemoveMenu.redactionGroupId,
-              false
-            );
-          }}
-          onClick={() => {
-            removeManualSelection(
-              redactionRemoveMenu.manualId,
-              redactionRemoveMenu.redactionGroupId
-            );
-            closeRedactionRemoveMenu();
-          }}
-        >
-          <span className="jr-redaction-remove-menu__item">
-            Remove redaction
-          </span>
-        </button>
-      )}
+          <button
+            ref={redactionRemoveMenuRef}
+            type="button"
+            className="jr-redaction-remove-menu"
+            aria-label="Remove redaction"
+            title="Remove redaction"
+            style={{
+              position: "fixed",
+              left: `var(--jr-remove-menu-x, ${redactionRemoveMenu.x}px)`,
+              top: `var(--jr-remove-menu-y, ${redactionRemoveMenu.y}px)`,
+              zIndex: 20,
+            }}
+            onMouseEnter={() => {
+              setManualRedactionHover(
+                redactionRemoveMenu.manualId,
+                redactionRemoveMenu.redactionGroupId,
+                true
+              );
+            }}
+            onMouseLeave={() => {
+              setManualRedactionHover(
+                redactionRemoveMenu.manualId,
+                redactionRemoveMenu.redactionGroupId,
+                false
+              );
+            }}
+            onClick={() => {
+              removeManualSelection(
+                redactionRemoveMenu.manualId,
+                redactionRemoveMenu.redactionGroupId
+              );
+              closeRedactionRemoveMenu();
+            }}
+          >
+            <span className="jr-redaction-remove-menu__item">
+              Remove redaction
+            </span>
+          </button>
+        )}
       <ReviewControlsHeader
         filename={data?.filename || "Document"}
         reviewMode={reviewMode}
@@ -998,15 +1017,15 @@ function ReviewDocument({
 
       {!isReviewInteractionLocked &&
         (showApplyRedactionsFailure || showNoChangesValidation) && (
-        <ApplyRedactionsFailureAlert
-          variant={
-            showNoChangesValidation
-              ? "no-changes"
-              : "apply-failure"
-          }
-          focusRequest={validationFocusRequest}
-        />
-      )}
+          <ApplyRedactionsFailureAlert
+            variant={
+              showNoChangesValidation
+                ? "no-changes"
+                : "apply-failure"
+            }
+            focusRequest={validationFocusRequest}
+          />
+        )}
 
       <FindAndRedactModal
         isOpen={isFindAndRedactOpen && !isReviewInteractionLocked}
@@ -1041,8 +1060,9 @@ function ReviewDocument({
       />
 
       <ConnectionStatusModal
-        connectionState={connectionState}
+        connectionState={displayedConnectionState}
         hasUnconfirmedDecisions={hasUnconfirmedDecisions}
+        hasConfirmedSavedState={hasLoadedPersistedDecisions}
         resumeExpiresAt={resumeExpiresAt}
         onClose={handleDismissConnectionRestored}
       />
@@ -1074,10 +1094,10 @@ function ReviewDocument({
         error={
           isReviewInteractionLocked
             ? null
-            : error ??
-              pagesError ??
-              searchError ??
-              decisionSaveError
+            : decisionSaveError ??
+            error ??
+            pagesError ??
+            searchError
         }
       />
 

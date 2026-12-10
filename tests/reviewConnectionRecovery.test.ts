@@ -683,3 +683,348 @@ describe("review connection recovery", () => {
         expect(mocks.fetchJson).toHaveBeenCalledTimes(2);
     });
 });
+
+
+describe("recoverable Review reads", () => {
+    it("intercepts a failed Review read without rejecting its consumer", async () => {
+        const { coordinator, getView } = await mount();
+
+        const retry = deferred<string>();
+
+        const operation = vi.fn()
+            .mockRejectedValueOnce(unavailable())
+            .mockReturnValueOnce(retry.promise);
+
+        let settled = false;
+
+        const result = coordinator.runReviewRead(operation);
+
+        void result.then(
+            () => { settled = true; },
+            () => { settled = true; },
+        );
+
+        await advance(0);
+
+        expect(getView().connectionState).toBe("interrupted");
+        expect(settled).toBe(false);
+        expect(coordinator.canInteract()).toBe(false);
+
+        mocks.fetchJson.mockResolvedValueOnce(
+            persisted(4),
+        );
+
+        await advance(CONNECTION_RETRY_DELAY_MS);
+
+        expect(operation).toHaveBeenCalledTimes(2);
+
+        // The database is reachable, but the interrupted
+        // Review read has not completed yet.
+        expect(getView().connectionState).toBe("interrupted");
+        expect(settled).toBe(false);
+
+        retry.resolve("recovered Review data");
+
+        await advance(0);
+
+        await expect(result).resolves.toBe(
+            "recovered Review data",
+        );
+
+        expect(getView().connectionState).toBe("restored");
+        expect(getView().hasUnconfirmedDecisions).toBe(false);
+    });
+
+    it("recovers when initial persisted decisions cannot be loaded", async () => {
+        mocks.fetchJson
+            .mockRejectedValueOnce(unavailable())
+            .mockResolvedValueOnce(
+                persisted(4, [deletedPage]),
+            );
+
+        let view = createInitialPersistenceView();
+
+        const coordinator =
+            createReviewDecisionCoordinator(
+                DOCUMENT_ID,
+                next => { view = next; },
+            );
+
+        disposers.push(coordinator.dispose);
+
+        await coordinator.load();
+
+        expect(view.hasLoadedPersistedDecisions).toBe(false);
+        expect(view.decisionLoadError).toBe(false);
+        expect(view.connectionState).toBe("interrupted");
+
+        await advance(CONNECTION_RETRY_DELAY_MS);
+
+        expect(view.hasLoadedPersistedDecisions).toBe(true);
+        expect(view.pageStatuses).toEqual({
+            1: "deleted",
+        });
+
+        expect(view.connectionState).toBe("restored");
+        expect(putRequests()).toHaveLength(0);
+    });
+
+    it("recovers both initial decisions and initial Review data", async () => {
+        mocks.fetchJson
+            .mockRejectedValueOnce(unavailable())
+            .mockResolvedValueOnce(persisted(4));
+
+        let view = createInitialPersistenceView();
+
+        const coordinator =
+            createReviewDecisionCoordinator(
+                DOCUMENT_ID,
+                next => { view = next; },
+            );
+
+        disposers.push(coordinator.dispose);
+
+        const operation = vi.fn()
+            .mockRejectedValueOnce(unavailable())
+            .mockResolvedValueOnce("Review data");
+
+        const loading = coordinator.load();
+
+        const result = coordinator.runReviewRead(operation);
+
+        await loading;
+        await advance(0);
+
+        expect(view.connectionState).toBe("interrupted");
+
+        await advance(CONNECTION_RETRY_DELAY_MS);
+
+        await expect(result).resolves.toBe("Review data");
+
+        expect(view.hasLoadedPersistedDecisions).toBe(true);
+        expect(view.connectionState).toBe("restored");
+    });
+
+    it("keeps non-retryable Review errors available to existing error handling", async () => {
+        const { coordinator, getView } = await mount();
+
+        const error = new ApiError(
+            "Invalid page range",
+            400,
+            false,
+        );
+
+        await expect(
+            coordinator.runReviewRead(
+                () => Promise.reject(error),
+            ),
+        ).rejects.toBe(error);
+
+        expect(getView().connectionState).toBe("connected");
+
+        await advance(CONNECTION_RETRY_DELAY_MS * 2);
+
+        expect(mocks.fetchJson).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not restore until pending saves and interrupted reads have completed", async () => {
+        const { coordinator, getView } = await mount();
+
+        const read = deferred<string>();
+
+        const operation = vi.fn()
+            .mockRejectedValueOnce(unavailable())
+            .mockReturnValueOnce(read.promise);
+
+        mocks.fetchJson
+            .mockResolvedValueOnce(persisted(4))
+            .mockResolvedValueOnce(saved(5));
+
+        // A decision is pending but not yet autosaved.
+        coordinator.setPageStatuses({
+            1: "deleted",
+        });
+
+        const result = coordinator.runReviewRead(operation);
+
+        await advance(0);
+
+        expect(getView().connectionState).toBe("interrupted");
+        expect(getView().hasUnconfirmedDecisions).toBe(true);
+
+        await advance(CONNECTION_RETRY_DELAY_MS);
+
+        expect(putRequests()).toHaveLength(1);
+        expect(getView().hasUnconfirmedDecisions).toBe(false);
+
+        // Saving the decisions alone must not restore Review.
+        expect(getView().connectionState).toBe("interrupted");
+
+        read.resolve("Recovered page");
+
+        await advance(0);
+
+        await expect(result).resolves.toBe("Recovered page");
+
+        expect(getView().connectionState).toBe("restored");
+    });
+
+    it("detects a change to navigator.onLine without a browser event", async () => {
+        const { coordinator, getView } = await mount();
+
+        const online = vi.spyOn(
+            window.navigator,
+            "onLine",
+            "get",
+        );
+
+        try {
+            online.mockReturnValue(false);
+
+            // No synthetic offline event.
+            await advance(1_000);
+
+            expect(getView().connectionState).toBe("interrupted");
+            expect(coordinator.canInteract()).toBe(false);
+
+            await advance(CONNECTION_RETRY_DELAY_MS);
+
+            expect(mocks.fetchJson).toHaveBeenCalledTimes(1);
+
+            mocks.fetchJson.mockResolvedValueOnce(
+                persisted(4),
+            );
+
+            online.mockReturnValue(true);
+
+            // No synthetic online event.
+            await advance(1_000);
+
+            expect(getView().connectionState).toBe("restored");
+        } finally {
+            online.mockRestore();
+        }
+    });
+
+    it("cancels interrupted reads when the Review session is disposed", async () => {
+        const { coordinator } = await mount();
+
+        const operation = vi.fn()
+            .mockRejectedValueOnce(unavailable());
+
+        const result = coordinator.runReviewRead(operation);
+
+        const rejection = expect(result).rejects.toMatchObject({
+            name: "AbortError",
+        });
+
+        await advance(0);
+
+        coordinator.dispose();
+
+        await rejection;
+
+        await advance(CONNECTION_RETRY_DELAY_MS * 2);
+
+        expect(operation).toHaveBeenCalledTimes(1);
+    });
+});
+
+
+it("blocks Review if initial decision recovery encounters a definitive failure", async () => {
+    mocks.fetchJson
+        .mockRejectedValueOnce(unavailable())
+        .mockRejectedValueOnce(
+            new ApiError(
+                "Invalid decision request",
+                422,
+                false,
+            ),
+        );
+
+    let view = createInitialPersistenceView();
+
+    const coordinator =
+        createReviewDecisionCoordinator(
+            DOCUMENT_ID,
+            next => { view = next; },
+        );
+
+    disposers.push(coordinator.dispose);
+
+    await coordinator.load();
+
+    expect(view.connectionState).toBe("interrupted");
+    expect(view.hasLoadedPersistedDecisions).toBe(false);
+    expect(view.decisionLoadError).toBe(false);
+
+    await advance(CONNECTION_RETRY_DELAY_MS);
+
+    expect(view.connectionState).not.toBe("restored");
+    expect(view.hasLoadedPersistedDecisions).toBe(false);
+    expect(view.decisionLoadError).toBe(true);
+    expect(coordinator.canInteract()).toBe(false);
+
+    await advance(CONNECTION_RETRY_DELAY_MS * 2);
+
+    expect(mocks.fetchJson).toHaveBeenCalledTimes(2);
+});
+
+
+it("does not replay pending decisions after a concurrent read confirms document expiry", async () => {
+    const { coordinator, getView } = await mount();
+
+    const activeRead = deferred<string>();
+    const recovery = deferred<unknown>();
+
+    const result = coordinator.runReviewRead(
+        () => activeRead.promise,
+    );
+
+    const rejectedRead = expect(result).rejects.toMatchObject({
+        status: 410,
+    });
+
+    await advance(0);
+
+    coordinator.setPageStatuses({
+        1: "deleted",
+    });
+
+    window.dispatchEvent(new Event("offline"));
+
+    mocks.fetchJson.mockReturnValueOnce(
+        recovery.promise,
+    );
+
+    window.dispatchEvent(new Event("online"));
+
+    await advance(0);
+
+    expect(getView().connectionState).toBe("interrupted");
+
+    activeRead.reject(
+        new ApiError("Document link expired", 410, false),
+    );
+
+    await advance(0);
+    await rejectedRead;
+
+    expect(getView().terminalError).toBe(
+        "resume-link-expired",
+    );
+
+    // Simulate the already outstanding decision GET
+    // returning after the definitive expiry response.
+    recovery.resolve(persisted(4));
+
+    await advance(0);
+
+    expect(putRequests()).toHaveLength(0);
+    expect(getView().connectionState).not.toBe("restored");
+    expect(coordinator.canInteract()).toBe(false);
+
+    await advance(CONNECTION_RETRY_DELAY_MS * 2);
+
+    expect(mocks.fetchJson).toHaveBeenCalledTimes(2);
+});
