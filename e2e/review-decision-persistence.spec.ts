@@ -654,7 +654,7 @@ test("locks review when autosaving redaction decisions fails", async ({
     );
 
     await expect(dialog).toContainText(
-        "before 1:30pm on 7 January using the link emailed to you",
+        "before 01:30pm on 07 January using the link emailed to you",
     );
 
     await expect(

@@ -56,23 +56,23 @@ describe("document resume expiry formatting", () => {
     it.each([
         [
             "2027-01-07T13:30:00Z",
-            "1:30pm on 7 January",
+            "01:30pm on 07 January",
         ],
         [
             "2027-07-07T13:30:00Z",
-            "2:30pm on 7 July",
+            "02:30pm on 07 July",
         ],
         [
             "2027-07-07T23:30:00Z",
-            "12:30am on 8 July",
+            "12:30am on 08 July",
         ],
         [
             "2027-01-07T12:00:00Z",
-            "12:00pm on 7 January",
+            "12:00pm on 07 January",
         ],
         [
             "2027-01-07T00:00:00Z",
-            "12:00am on 7 January",
+            "12:00am on 07 January",
         ],
     ])(
         "formats %s as %s",
@@ -140,7 +140,7 @@ describe("connection status modal", () => {
 
         expect(
             within(dialog).getByText(
-                /before 1:30pm on 7 January using the link emailed to you/,
+                /before 01:30pm on 07 January using the link emailed to you/,
             ),
         ).toBeTruthy();
     });

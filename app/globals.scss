@@ -1782,8 +1782,8 @@ main {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 15px;
-  border: 3px solid currentColor;
+  padding: 15px 15px 17px;
+  border: 5px solid currentColor;
   margin-bottom: 20px;
   box-sizing: border-box;
 }
@@ -1793,7 +1793,7 @@ main {
 }
 
 .jr-connection-status--restored {
-  color: #00703c;
+  color: #0f7a52;
 }
 
 .jr-connection-status__icon {

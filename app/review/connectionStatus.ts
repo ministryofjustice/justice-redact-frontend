@@ -41,11 +41,15 @@ export function formatDocumentResumeExpiry(
         return null;
     }
 
-    const time = `${Number(hour) % 12 || 12}:${minute}${dayPeriod.toLowerCase()}`;
+    const formattedHour =
+        String(Number(hour) % 12 || 12).padStart(2, "0");
+
+    const time =
+        `${formattedHour}:${minute}${dayPeriod.toLowerCase()}`;
 
     const date = new Intl.DateTimeFormat("en-GB", {
         timeZone: UK_TIME_ZONE,
-        day: "numeric",
+        day: "2-digit",
         month: "long",
     }).format(expiry);
 

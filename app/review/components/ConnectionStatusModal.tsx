@@ -194,9 +194,9 @@ export default function ConnectionStatusModal({
                         </p>
                     ) : (
                         <p className="govuk-body govuk-!-margin-bottom-0">
-                            You can come back to this file using the
-                            link emailed to you, provided the link
-                            has not expired.
+                            If you do not want to wait, you can come
+                            back to this file using the link emailed to
+                            you, provided it has not expired.
                         </p>
                     )}
                 </>
