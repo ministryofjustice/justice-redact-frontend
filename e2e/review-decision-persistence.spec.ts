@@ -555,7 +555,7 @@ test("blocks Review when persisted decisions fail with a non-retryable error", a
 
     const response = await decisionsResponse;
 
-    expect(response.status()).toBe(503);
+    expect(response.status()).toBe(422);
 
     await expect(
         page.getByRole("heading", {

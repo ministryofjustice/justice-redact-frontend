@@ -233,7 +233,7 @@ describe("connection status modal", () => {
 
         expect(
             screen.getByText(
-                /provided the link has not expired/,
+                /provided it has not expired/,
             ),
         ).toBeTruthy();
 
