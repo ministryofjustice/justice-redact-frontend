@@ -20,6 +20,8 @@ type ModalProps = {
     children: ReactNode;
     variant?: ModalVariant;
     closeOnBackdrop?: boolean;
+    closeOnEscape?: boolean;
+    showCloseButton?: boolean;
     initialFocusRef?: RefObject<HTMLElement | null>;
     contentClassName?: string;
     renderTitle?: boolean;
@@ -45,6 +47,8 @@ export default function Modal({
     children,
     variant = "standard",
     closeOnBackdrop = true,
+    closeOnEscape = true,
+    showCloseButton = true,
     initialFocusRef,
     contentClassName,
     renderTitle = true,
@@ -93,7 +97,7 @@ export default function Modal({
             element.setAttribute("aria-hidden", "true");
         });
 
-        window.requestAnimationFrame(() => {
+        const focusFrame = window.requestAnimationFrame(() => {
             const initialFocusElement = initialFocusRef?.current;
 
             if (initialFocusElement) {
@@ -101,10 +105,17 @@ export default function Modal({
                 return;
             }
 
-            closeButtonRef.current?.focus();
+            if (closeButtonRef.current) {
+                closeButtonRef.current.focus();
+                return;
+            }
+
+            dialogRef.current?.focus();
         });
 
         return () => {
+            window.cancelAnimationFrame(focusFrame);
+
             document.documentElement.style.overflow =
                 previousRootOverflow;
 
@@ -127,7 +138,12 @@ export default function Modal({
     function handleDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
         if (event.key === "Escape") {
             event.preventDefault();
-            onClose();
+            event.stopPropagation();
+
+            if (closeOnEscape) {
+                onClose();
+            }
+
             return;
         }
 
@@ -152,6 +168,22 @@ export default function Modal({
 
         const firstElement = focusableElements[0];
         const lastElement = focusableElements[focusableElements.length - 1];
+
+        if (
+            !focusableElements.includes(
+                document.activeElement as HTMLElement
+            )
+        ) {
+            event.preventDefault();
+
+            if (event.shiftKey) {
+                lastElement.focus();
+            } else {
+                firstElement.focus();
+            }
+
+            return;
+        }
 
         if (
             event.shiftKey &&
@@ -213,15 +245,25 @@ export default function Modal({
                 onKeyDown={handleDialogKeyDown}
             >
                 <div className="jr-modal__header">
-                    <button
-                        ref={closeButtonRef}
-                        type="button"
-                        className="jr-modal__close"
-                        aria-label={`Close ${title}`}
-                        onClick={onClose}
-                    >
-                        <span aria-hidden="true">&times;</span>
-                    </button>
+                    {showCloseButton ? (
+                        <button
+                            ref={closeButtonRef}
+                            type="button"
+                            className="jr-modal__close"
+                            aria-label={`Close ${title}`}
+                            onClick={onClose}
+                        >
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                    ) : (
+                        <span
+                            className="jr-modal__close"
+                            aria-hidden="true"
+                            style={{ visibility: "hidden" }}
+                        >
+                            &times;
+                        </span>
+                    )}
                 </div>
 
                 <div className={contentClasses}>

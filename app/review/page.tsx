@@ -32,6 +32,7 @@ import ReviewPageHeader from "./components/ReviewPageHeader";
 import ReviewPagination from "./components/ReviewPagination";
 import ReviewStatusMessages from "./components/ReviewStatusMessages";
 import QuickHelpModal from "./components/QuickHelpModal";
+import ConnectionStatusModal from "./components/ConnectionStatusModal";
 import { resolveSelectedTextRanges } from "./textSelectionRanges";
 import HighlightKey from "./components/HighlightKey";
 import ApplyRedactionsFailureAlert from "./components/ApplyRedactionsFailureAlert";
@@ -67,6 +68,7 @@ function ReviewContent() {
 
   const {
     isChecking: isCheckingWorkflow,
+    workflow,
     errorVariant: workflowErrorVariant,
   } = useWorkflowGuard("review", documentId);
 
@@ -88,6 +90,7 @@ function ReviewContent() {
       key={`${documentId ?? "missing-document-id"}-${returnToEnd ? "end" : "default"}`}
       documentId={documentId}
       returnToEnd={returnToEnd}
+      resumeExpiresAt={workflow?.resumeExpiresAt ?? null}
     />
   );
 }
@@ -95,36 +98,21 @@ function ReviewContent() {
 function ReviewDocument({
   documentId,
   returnToEnd,
+  resumeExpiresAt,
 }: {
   documentId: string | null;
   returnToEnd: boolean;
+  resumeExpiresAt: string | null;
 }) {
-  const [selectedRangeStart, setSelectedRangeStart] = useState(0);
-  const [isReturnToEndReady, setIsReturnToEndReady] =
-    useState(!returnToEnd);
+  // A user-selected range takes precedence over the initial
+  // range derived from the document and return-to-end route.
+  const [selectedRangeStartOverride, setSelectedRangeStart] =
+    useState<number | null>(null);
+
   const hasScrolledToEndRef = useRef(false);
 
-  const { data, isLoading, error } = useReviewData(documentId);
-
-  useEffect(() => {
-    if (!returnToEnd || !data || isReturnToEndReady) {
-      return;
-    }
-
-    const lastPageIndex = Math.max(
-      0,
-      data.summary.totalPages - 1
-    );
-
-    const finalRangeStart =
-      Math.floor(lastPageIndex / PAGES_PER_BATCH) *
-      PAGES_PER_BATCH;
-
-    setSelectedRangeStart(finalRangeStart);
-    setIsReturnToEndReady(true);
-  }, [data, returnToEnd, isReturnToEndReady]);
-
   const {
+    runReviewRead,
     manualSelections,
     setManualSelections,
     addImageAreaDecision,
@@ -136,10 +124,39 @@ function ReviewDocument({
     hasDecisionConflict,
     clearDecisionSaveError,
     saveBeforeApply,
+    connectionState,
+    hasUnconfirmedDecisions,
+    isReviewInteractionLocked,
+    terminalError,
+    dismissConnectionRestored,
+    releaseApplyReservation,
+    canInteract,
+    isConnectionBlocked,
   } = useReviewDecisionPersistence(
     documentId,
-    Boolean(data),
+    Boolean(documentId),
   );
+
+  const { data, isLoading, error } = useReviewData(
+    documentId,
+    true,
+    runReviewRead,
+  );
+
+  const isReturnToEndReady =
+    !returnToEnd || Boolean(data);
+
+  const initialRangeStart =
+    returnToEnd && data
+      ? Math.floor(
+        Math.max(0, data.summary.totalPages - 1) /
+        PAGES_PER_BATCH
+      ) * PAGES_PER_BATCH
+      : 0;
+
+  const selectedRangeStart =
+    selectedRangeStartOverride ?? initialRangeStart;
+
   const [reviewMode, setReviewMode] = useState<ReviewMode>("redact");
   const {
     isApplyingRedactions,
@@ -156,10 +173,13 @@ function ReviewDocument({
     hasDecisionConflict,
     clearDecisionSaveError,
     saveBeforeApply,
+    isConnectionBlocked,
+    releaseApplyReservation,
   });
 
   const [isQuickHelpOpen, setIsQuickHelpOpen] = useState(false);
   const {
+    cancelFindWorkflows,
     isFindAndRedactOpen,
     setIsFindAndRedactOpen,
     isFindAndPartiallyRedactOpen,
@@ -178,7 +198,36 @@ function ReviewDocument({
     openFindAndRedact,
     openFindAndPartiallyRedact,
     openFindAndDisclose,
-  } = useReviewFindWorkflows(documentId);
+  } = useReviewFindWorkflows(
+    documentId,
+    canInteract,
+    runReviewRead,
+  );
+
+  useEffect(() => {
+    if (isReviewInteractionLocked) {
+      cancelFindWorkflows();
+      window.getSelection()?.removeAllRanges();
+    }
+  }, [
+    isReviewInteractionLocked,
+    cancelFindWorkflows,
+  ]);
+
+  function handleDismissConnectionRestored() {
+    cancelFindWorkflows();
+    setIsQuickHelpOpen(false);
+
+    dismissConnectionRestored();
+
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === document.body) {
+        document
+          .getElementById("review-document-heading")
+          ?.focus({ preventScroll: true });
+      }
+    });
+  }
 
   const requestedPageStart =
     selectedRangeStart + 1;
@@ -199,14 +248,27 @@ function ReviewDocument({
     documentId,
     requestedPageStart,
     requestedPageEnd,
-    Boolean(data) && isReturnToEndReady
+    Boolean(data) && isReturnToEndReady,
+    runReviewRead,
   );
+
+  const displayedConnectionState =
+    connectionState === "restored" &&
+      (
+        isLoading ||
+        isPagesLoading ||
+        isSearchLoading ||
+        (!data && !error)
+      )
+      ? "interrupted"
+      : connectionState;
 
   usePageTitle(
     "Make redactions",
     Boolean(
       showApplyRedactionsFailure ||
       showNoChangesValidation ||
+      connectionState === "interrupted" ||
       error ||
       pagesError ||
       searchError ||
@@ -232,7 +294,8 @@ function ReviewDocument({
     handleRedactionClick,
     redactionClickGuard,
   } = useRedactionInteractions({
-    isRedactMode,
+    isRedactMode:
+      isRedactMode && !isReviewInteractionLocked,
     setManualSelections,
   });
 
@@ -270,7 +333,7 @@ function ReviewDocument({
       pagesError ||
       !isLastBatch ||
       visiblePages[visiblePages.length - 1]?.pageNumber !==
-        data.summary.totalPages
+      data.summary.totalPages
     ) {
       return;
     }
@@ -793,7 +856,10 @@ function ReviewDocument({
     function handleDocumentMouseUp(
       event: globalThis.MouseEvent
     ) {
-      if (event.button !== 0) {
+      if (
+        event.button !== 0 ||
+        !canInteract()
+      ) {
         return;
       }
 
@@ -862,6 +928,15 @@ function ReviewDocument({
     };
   });
 
+  if (terminalError) {
+    return (
+      <ServiceErrorPage
+        variant={terminalError}
+        documentId={documentId}
+      />
+    );
+  }
+
   if (decisionLoadError) {
     return (
       <ServiceErrorPage
@@ -871,52 +946,57 @@ function ReviewDocument({
     );
   }
 
-  if (data && !hasLoadedPersistedDecisions) {
+  if (
+    data &&
+    !hasLoadedPersistedDecisions &&
+    !isReviewInteractionLocked
+  ) {
     return null;
   }
 
   return (
     <div className="jr-review-root">
-      {redactionRemoveMenu && (
-        <button
-          ref={redactionRemoveMenuRef}
-          type="button"
-          className="jr-redaction-remove-menu"
-          aria-label="Remove redaction"
-          title="Remove redaction"
-          style={{
-            position: "fixed",
-            left: `var(--jr-remove-menu-x, ${redactionRemoveMenu.x}px)`,
-            top: `var(--jr-remove-menu-y, ${redactionRemoveMenu.y}px)`,
-            zIndex: 20,
-          }}
-          onMouseEnter={() => {
-            setManualRedactionHover(
-              redactionRemoveMenu.manualId,
-              redactionRemoveMenu.redactionGroupId,
-              true
-            );
-          }}
-          onMouseLeave={() => {
-            setManualRedactionHover(
-              redactionRemoveMenu.manualId,
-              redactionRemoveMenu.redactionGroupId,
-              false
-            );
-          }}
-          onClick={() => {
-            removeManualSelection(
-              redactionRemoveMenu.manualId,
-              redactionRemoveMenu.redactionGroupId
-            );
-            closeRedactionRemoveMenu();
-          }}
-        >
-          <span className="jr-redaction-remove-menu__item">
-            Remove redaction
-          </span>
-        </button>
-      )}
+      {redactionRemoveMenu &&
+        !isReviewInteractionLocked && (
+          <button
+            ref={redactionRemoveMenuRef}
+            type="button"
+            className="jr-redaction-remove-menu"
+            aria-label="Remove redaction"
+            title="Remove redaction"
+            style={{
+              position: "fixed",
+              left: `var(--jr-remove-menu-x, ${redactionRemoveMenu.x}px)`,
+              top: `var(--jr-remove-menu-y, ${redactionRemoveMenu.y}px)`,
+              zIndex: 20,
+            }}
+            onMouseEnter={() => {
+              setManualRedactionHover(
+                redactionRemoveMenu.manualId,
+                redactionRemoveMenu.redactionGroupId,
+                true
+              );
+            }}
+            onMouseLeave={() => {
+              setManualRedactionHover(
+                redactionRemoveMenu.manualId,
+                redactionRemoveMenu.redactionGroupId,
+                false
+              );
+            }}
+            onClick={() => {
+              removeManualSelection(
+                redactionRemoveMenu.manualId,
+                redactionRemoveMenu.redactionGroupId
+              );
+              closeRedactionRemoveMenu();
+            }}
+          >
+            <span className="jr-redaction-remove-menu__item">
+              Remove redaction
+            </span>
+          </button>
+        )}
       <ReviewControlsHeader
         filename={data?.filename || "Document"}
         reviewMode={reviewMode}
@@ -935,19 +1015,20 @@ function ReviewDocument({
 
       <BetaBanner contained={false} />
 
-      {(showApplyRedactionsFailure || showNoChangesValidation) && (
-        <ApplyRedactionsFailureAlert
-          variant={
-            showNoChangesValidation
-              ? "no-changes"
-              : "apply-failure"
-          }
-          focusRequest={validationFocusRequest}
-        />
-      )}
+      {!isReviewInteractionLocked &&
+        (showApplyRedactionsFailure || showNoChangesValidation) && (
+          <ApplyRedactionsFailureAlert
+            variant={
+              showNoChangesValidation
+                ? "no-changes"
+                : "apply-failure"
+            }
+            focusRequest={validationFocusRequest}
+          />
+        )}
 
       <FindAndRedactModal
-        isOpen={isFindAndRedactOpen}
+        isOpen={isFindAndRedactOpen && !isReviewInteractionLocked}
         pages={searchPages ?? []}
         manualSelections={manualSelections}
         findings={data?.findings ?? []}
@@ -956,7 +1037,7 @@ function ReviewDocument({
         onHighlightSelected={handleHighlightSelected}
       />
       <FindAndPartiallyRedactModal
-        isOpen={isFindAndPartiallyRedactOpen}
+        isOpen={isFindAndPartiallyRedactOpen && !isReviewInteractionLocked}
         pages={searchPages ?? []}
         manualSelections={manualSelections}
         findings={data?.findings ?? []}
@@ -965,7 +1046,7 @@ function ReviewDocument({
         onHighlightSelected={handleFindAndPartiallyRedact}
       />
       <FindAndDiscloseModal
-        isOpen={isFindAndDiscloseOpen}
+        isOpen={isFindAndDiscloseOpen && !isReviewInteractionLocked}
         pages={searchPages ?? []}
         manualSelections={manualSelections}
         findings={data?.findings ?? []}
@@ -974,11 +1055,21 @@ function ReviewDocument({
         onUndoSelected={handleUndoSelected}
       />
       <QuickHelpModal
-        isOpen={isQuickHelpOpen}
+        isOpen={isQuickHelpOpen && !isReviewInteractionLocked}
         onClose={() => setIsQuickHelpOpen(false)}
       />
 
+      <ConnectionStatusModal
+        connectionState={displayedConnectionState}
+        hasUnconfirmedDecisions={hasUnconfirmedDecisions}
+        hasConfirmedSavedState={hasLoadedPersistedDecisions}
+        resumeExpiresAt={resumeExpiresAt}
+        onClose={handleDismissConnectionRestored}
+      />
+
       <h1
+        id="review-document-heading"
+        tabIndex={-1}
         className={[
           "govuk-heading-xl",
           "jr-review-intro__heading",
@@ -1001,10 +1092,12 @@ function ReviewDocument({
           isSearchLoading
         }
         error={
-          error ??
-          pagesError ??
-          searchError ??
-          decisionSaveError
+          isReviewInteractionLocked
+            ? null
+            : decisionSaveError ??
+            error ??
+            pagesError ??
+            searchError
         }
       />
 

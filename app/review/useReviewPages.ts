@@ -12,6 +12,11 @@ import {
     loadReviewPages,
 } from "./reviewDataCache";
 
+import {
+    directReviewRead,
+    type ReviewRead,
+} from "./reviewRead";
+
 
 type LoadedPagesState = {
     key: string | null;
@@ -28,7 +33,8 @@ export function useReviewPages(
     documentId: string | null,
     pageStart: number,
     pageEnd: number | null,
-    enabled = true
+    enabled = true,
+    runReviewRead: ReviewRead = directReviewRead,
 ) {
     const requestKey = useMemo(() => {
         if (
@@ -84,10 +90,12 @@ export function useReviewPages(
                 });
 
                 const result =
-                    await loadReviewPages(
-                        documentId!,
-                        pageStart,
-                        pageEnd!
+                    await runReviewRead(() =>
+                        loadReviewPages(
+                            documentId!,
+                            pageStart,
+                            pageEnd!,
+                        ),
                     );
 
                 if (!isActive) {
@@ -123,6 +131,7 @@ export function useReviewPages(
         pageEnd,
         pageStart,
         requestKey,
+        runReviewRead,
     ]);
 
     const pages =

@@ -6,464 +6,165 @@ import {
     useRef,
     useState,
 } from "react";
+
 import type {
     Dispatch,
     SetStateAction,
 } from "react";
 
-import {
-    ApiError,
-    fetchJson,
-} from "../../../app/lib/api";
-
-import {
-    buildApplyRedactionsRequest,
-} from "../../../app/review/applyRedactions";
-
-import {
-    buildReviewStateFromPersistedDecisions,
-} from "../../../app/review/redactionDecisionPersistence";
-
-import {
-    addNumberedImageArea,
-} from "../../../app/review/imageAreaNumbering";
-
 import type {
     NewImageArea,
-    NumberedReviewState,
 } from "../../../app/review/imageAreaNumbering";
 
 import type {
-    ImageAreaCounters,
     ManualDecision,
     PageStatus,
-    RedactionDecisionSet,
 } from "../../../app/review/types";
 
-type SaveRedactionDecisionsResponse = {
-    documentId: string;
-    status: string;
-    revision: number;
-};
+import {
+    createInitialPersistenceView,
+    createReviewDecisionCoordinator,
+} from "./reviewDecisionCoordinator";
 
-type ReviewDecisionPersistenceResult = {
-    manualSelections: ManualDecision[];
-    setManualSelections: Dispatch<
-        SetStateAction<ManualDecision[]>
-    >;
-
-    addImageAreaDecision: (area: NewImageArea) => void;
-
-    pageStatuses: Record<number, PageStatus>;
-    setPageStatuses: Dispatch<
-        SetStateAction<Record<number, PageStatus>>
-    >;
-
-    hasLoadedPersistedDecisions: boolean;
-    decisionLoadError: boolean;
-
-    decisionSaveError: string | null;
-    hasDecisionConflict: boolean;
-
-    clearDecisionSaveError: () => void;
-
-    saveBeforeApply: (
-        selections: ManualDecision[],
-        statuses: Record<number, PageStatus>,
-    ) => Promise<number>;
-};
-
-const AUTOSAVE_DELAY_MS = 500;
+type Coordinator = ReturnType<
+    typeof createReviewDecisionCoordinator
+>;
 
 export function useReviewDecisionPersistence(
     documentId: string | null,
     hasReviewData: boolean,
-): ReviewDecisionPersistenceResult {
-    const [
-        reviewDecisionState,
-        setReviewDecisionState,
-    ] = useState<NumberedReviewState>({
-        manualSelections: [],
-        imageAreaCounters: {},
-    });
-
-    const {
-        manualSelections,
-        imageAreaCounters,
-    } = reviewDecisionState;
-
-    // Retain the existing setter interface for all other
-    // manual redaction and disclosure operations.
-    const setManualSelections: Dispatch<
-        SetStateAction<ManualDecision[]>
-    > = useCallback(action => {
-        setReviewDecisionState(previous => {
-            const nextSelections =
-                typeof action === "function"
-                    ? action(previous.manualSelections)
-                    : action;
-
-            if (nextSelections === previous.manualSelections) {
-                return previous;
-            }
-
-            return {
-                ...previous,
-                manualSelections: nextSelections,
-            };
-        });
-    }, []);
-
-    const addImageAreaDecision = useCallback(
-        (area: NewImageArea) => {
-            if (!documentId || area.documentId !== documentId) {
-                return;
-            }
-
-            setReviewDecisionState(previous =>
-                addNumberedImageArea(previous, area),
-            );
-        },
-        [documentId],
+) {
+    const [view, setView] = useState(
+        createInitialPersistenceView,
     );
 
-    const [
-        pageStatuses,
-        setPageStatuses,
-    ] = useState<Record<number, PageStatus>>({});
-
-    const [
-        hasLoadedPersistedDecisions,
-        setHasLoadedPersistedDecisions,
-    ] = useState(false);
-
-    const [decisionLoadError, setDecisionLoadError] = useState(false);
-
-    const [
-        decisionSaveError,
-        setDecisionSaveError,
-    ] = useState<string | null>(null);
-
-    const [
-        hasDecisionConflict,
-        setHasDecisionConflict,
-    ] = useState(false);
-
-    const decisionRevisionRef = useRef(0);
-
-    const [
-        lastSavedDecisionState,
-        setLastSavedDecisionState,
-    ] = useState<string | null>(null);
-
-    const autosaveTimeoutRef = useRef<
-        ReturnType<typeof setTimeout> | null
-    >(null);
-
-    const activeDecisionSaveRef = useRef<
-        Promise<SaveRedactionDecisionsResponse> | null
-    >(null);
+    const coordinatorRef = useRef<Coordinator | null>(
+        null,
+    );
 
     useEffect(() => {
         if (!documentId || !hasReviewData) {
             return;
         }
 
-        const currentDocumentId = documentId;
-        let isActive = true;
+        const coordinator =
+            createReviewDecisionCoordinator(
+                documentId,
+                setView,
+            );
 
-        async function loadPersistedDecisions() {
-            try {
-                const persisted =
-                    await fetchJson<RedactionDecisionSet>(
-                        `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${currentDocumentId}/redaction-decisions`,
-                    );
+        coordinatorRef.current = coordinator;
 
-                if (!isActive) {
-                    return;
-                }
-
-                const restored =
-                    buildReviewStateFromPersistedDecisions(
-                        currentDocumentId,
-                        persisted.decisions,
-                        persisted.imageAreaCounters,
-                    );
-
-                const restoredRequest =
-                    buildApplyRedactionsRequest(
-                        currentDocumentId,
-                        restored.manualSelections,
-                        restored.pageStatuses,
-                        restored.imageAreaCounters,
-                    );
-
-                setLastSavedDecisionState(
-                    JSON.stringify(restoredRequest),
-                );
-
-                setReviewDecisionState({
-                    manualSelections: restored.manualSelections,
-                    imageAreaCounters: restored.imageAreaCounters,
-                });
-
-                setPageStatuses(
-                    restored.pageStatuses,
-                );
-
-                decisionRevisionRef.current =
-                    persisted.revision;
-
-                setDecisionLoadError(false);
-                setHasLoadedPersistedDecisions(true);
-            } catch (error) {
-                if (!isActive) {
-                    return;
-                }
-
-                console.error(
-                    "Failed to load persisted redaction decisions",
-                    error,
-                );
-
-                setDecisionLoadError(true);
-            }
-        }
-
-        void loadPersistedDecisions();
+        void coordinator.load();
 
         return () => {
-            isActive = false;
+            coordinator.dispose();
+
+            if (
+                coordinatorRef.current === coordinator
+            ) {
+                coordinatorRef.current = null;
+            }
         };
     }, [documentId, hasReviewData]);
 
-    const saveCurrentDecisions = useCallback(
-        async (
-            selections: ManualDecision[],
-            statuses: Record<number, PageStatus>,
-            counters: ImageAreaCounters,
-        ): Promise<SaveRedactionDecisionsResponse> => {
-            if (!documentId) {
-                throw new Error("Missing document ID.");
+    const runReviewRead = useCallback(
+        <T,>(operation: () => Promise<T>): Promise<T> => {
+            const coordinator = coordinatorRef.current;
+
+            if (!coordinator) {
+                return Promise.reject(new Error(
+                    "Review connection management is not ready.",
+                ));
             }
 
-            const request =
-                buildApplyRedactionsRequest(
-                    documentId,
-                    selections,
-                    statuses,
-                    counters,
-                );
-
-            try {
-                const response =
-                    await fetchJson<SaveRedactionDecisionsResponse>(
-                        `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentId}/redaction-decisions`,
-                        {
-                            method: "PUT",
-                            headers: {
-                                "Content-Type": "application/json",
-                            },
-                            body: JSON.stringify({
-                                ...request,
-                                expectedRevision:
-                                    decisionRevisionRef.current,
-                            }),
-                        },
-                    );
-
-                decisionRevisionRef.current =
-                    response.revision;
-
-                setLastSavedDecisionState(
-                    JSON.stringify(request),
-                );
-
-                setDecisionSaveError(null);
-
-                return response;
-            } catch (error) {
-                if (
-                    error instanceof ApiError &&
-                    error.status === 409
-                ) {
-                    setHasDecisionConflict(true);
-
-                    setDecisionSaveError(
-                        "This document has been changed in another tab. Refresh the page to load the latest saved decisions.",
-                    );
-
-                    throw error;
-                }
-
-                console.error(
-                    "Failed to save redaction decisions",
-                    error,
-                );
-
-                setDecisionSaveError(
-                    "Unable to save redaction decisions. Your latest changes may not have been saved.",
-                );
-
-                throw error;
-            }
+            return coordinator.runReviewRead(operation);
         },
-        [documentId],
+        [],
     );
 
-    useEffect(() => {
-        if (
-            !documentId ||
-            !hasLoadedPersistedDecisions ||
-            hasDecisionConflict
-        ) {
-            return;
-        }
-
-        const currentRequest =
-            buildApplyRedactionsRequest(
-                documentId,
-                manualSelections,
-                pageStatuses,
-                imageAreaCounters,
-            );
-
-        const currentDecisionState =
-            JSON.stringify(currentRequest);
-
-        if (
-            currentDecisionState ===
-            lastSavedDecisionState
-        ) {
-            return;
-        }
-
-        if (autosaveTimeoutRef.current) {
-            clearTimeout(
-                autosaveTimeoutRef.current,
-            );
-        }
-
-        autosaveTimeoutRef.current = setTimeout(
-            () => {
-                const previousSave =
-                    activeDecisionSaveRef.current;
-
-                const savePromise = (async () => {
-                    if (previousSave) {
-                        try {
-                            await previousSave;
-                        } catch (error) {
-                            if (
-                                error instanceof ApiError &&
-                                error.status === 409
-                            ) {
-                                throw error;
-                            }
-                        }
-                    }
-
-                    return saveCurrentDecisions(
-                        manualSelections,
-                        pageStatuses,
-                        imageAreaCounters,
-                    );
-                })();
-
-                activeDecisionSaveRef.current =
-                    savePromise;
-
-                void savePromise
-                    .catch(() => { })
-                    .finally(() => {
-                        if (
-                            activeDecisionSaveRef.current ===
-                            savePromise
-                        ) {
-                            activeDecisionSaveRef.current =
-                                null;
-                        }
-                    });
-            },
-            AUTOSAVE_DELAY_MS,
+    const setManualSelections: Dispatch<
+        SetStateAction<ManualDecision[]>
+    > = useCallback(action => {
+        coordinatorRef.current?.setManualSelections(
+            action,
         );
+    }, []);
 
-        return () => {
-            if (autosaveTimeoutRef.current) {
-                clearTimeout(
-                    autosaveTimeoutRef.current,
-                );
-            }
-        };
-    }, [
-        documentId,
-        manualSelections,
-        pageStatuses,
-        imageAreaCounters,
-        hasLoadedPersistedDecisions,
-        hasDecisionConflict,
-        lastSavedDecisionState,
-        saveCurrentDecisions,
-    ]);
+    const setPageStatuses: Dispatch<
+        SetStateAction<Record<number, PageStatus>>
+    > = useCallback(action => {
+        coordinatorRef.current?.setPageStatuses(
+            action,
+        );
+    }, []);
+
+    const addImageAreaDecision = useCallback(
+        (area: NewImageArea) => {
+            coordinatorRef.current?.addImageAreaDecision(
+                area,
+            );
+        },
+        [],
+    );
 
     const saveBeforeApply = useCallback(
         async (
             selections: ManualDecision[],
             statuses: Record<number, PageStatus>,
         ): Promise<number> => {
-            if (autosaveTimeoutRef.current) {
-                clearTimeout(
-                    autosaveTimeoutRef.current,
-                );
+            const coordinator =
+                coordinatorRef.current;
 
-                autosaveTimeoutRef.current = null;
+            if (!coordinator) {
+                throw new Error(
+                    "Review persistence is not ready.",
+                );
             }
 
-            if (activeDecisionSaveRef.current) {
-                try {
-                    await activeDecisionSaveRef.current;
-                } catch (error) {
-                    if (
-                        error instanceof ApiError &&
-                        error.status === 409
-                    ) {
-                        throw error;
-                    }
-                }
-            }
-
-            const response =
-                await saveCurrentDecisions(
-                    selections,
-                    statuses,
-                    imageAreaCounters,
-                );
-
-            return response.revision;
+            return coordinator.saveBeforeApply(
+                selections,
+                statuses,
+            );
         },
-        [saveCurrentDecisions, imageAreaCounters],
+        [],
     );
 
-    const clearDecisionSaveError =
-        useCallback(() => {
-            setDecisionSaveError(null);
-        }, []);
+    const clearDecisionSaveError = useCallback(() => {
+        coordinatorRef.current?.clearDecisionSaveError();
+    }, []);
+
+    const dismissConnectionRestored = useCallback(() => {
+        coordinatorRef.current?.dismissConnectionRestored();
+    }, []);
+
+    const releaseApplyReservation = useCallback(() => {
+        coordinatorRef.current?.releaseApplyReservation();
+    }, []);
+
+    const canInteract = useCallback(() => {
+        return coordinatorRef.current?.canInteract() ??
+            false;
+    }, []);
+
+    const isConnectionBlocked = useCallback(() => {
+        return coordinatorRef.current?.isConnectionBlocked() ??
+            true;
+    }, []);
 
     return {
-        manualSelections,
+        ...view,
+        runReviewRead,
         setManualSelections,
-        addImageAreaDecision,
-
-        pageStatuses,
         setPageStatuses,
-
-        hasLoadedPersistedDecisions,
-        decisionLoadError,
-
-        decisionSaveError,
-        hasDecisionConflict,
-
-        clearDecisionSaveError,
+        addImageAreaDecision,
         saveBeforeApply,
+        clearDecisionSaveError,
+        dismissConnectionRestored,
+        releaseApplyReservation,
+        canInteract,
+        isConnectionBlocked,
+        isReviewInteractionLocked:
+            view.connectionState !== "connected",
     };
 }

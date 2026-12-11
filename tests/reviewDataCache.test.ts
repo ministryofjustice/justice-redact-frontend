@@ -52,6 +52,7 @@ describe("review search data cache", () => {
             "https://api.example.test/documents/document-123/review/search",
             {
                 cache: "no-store",
+                signal: expect.any(AbortSignal),
             }
         );
 
