@@ -22,9 +22,23 @@ export default function ReviewStatusMessages({
             return;
         }
 
-        window.requestAnimationFrame(() => {
-            errorSummaryRef.current?.focus();
+        const frame = window.requestAnimationFrame(() => {
+            const summary = errorSummaryRef.current;
+
+            if (
+                !summary ||
+                summary.closest("[inert]") ||
+                document.querySelector(
+                    '[role="dialog"][aria-modal="true"]',
+                )
+            ) {
+                return;
+            }
+
+            summary.focus();
         });
+
+        return () => window.cancelAnimationFrame(frame);
     }, [error]);
 
     return (

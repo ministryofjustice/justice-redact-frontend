@@ -27,6 +27,8 @@ export type UseApplyRedactionsOptions = {
     pageStatuses: Record<number, PageStatus>;
     hasDecisionConflict: boolean;
     clearDecisionSaveError: () => void;
+    isConnectionBlocked?: () => boolean;
+    releaseApplyReservation?: () => void;
     saveBeforeApply: (
         selections: ManualDecision[],
         statuses: Record<number, PageStatus>,
@@ -40,6 +42,8 @@ export function useApplyRedactions({
     pageStatuses,
     hasDecisionConflict,
     clearDecisionSaveError,
+    isConnectionBlocked,
+    releaseApplyReservation,
     saveBeforeApply,
 }: UseApplyRedactionsOptions) {
     const router = useRouter();
@@ -89,18 +93,32 @@ export function useApplyRedactions({
                 status === "deleted",
         );
 
-    // Remove the validation error as soon as a vetter makes
-    // a qualifying redaction, exemption or deletion.
-    useEffect(() => {
-        if (hasQualifyingChanges) {
+    const [previousValidationContext, setPreviousValidationContext] =
+        useState({
+            documentId,
+            hasQualifyingChanges,
+        });
+
+    // Adjust validation state only when its underlying context
+    // changes. Do not carry errors between documents or retain
+    // a no-changes error after a qualifying change is made.
+    if (
+        previousValidationContext.documentId !== documentId ||
+        previousValidationContext.hasQualifyingChanges !==
+            hasQualifyingChanges
+    ) {
+        setPreviousValidationContext({
+            documentId,
+            hasQualifyingChanges,
+        });
+
+        if (
+            previousValidationContext.documentId !== documentId ||
+            hasQualifyingChanges
+        ) {
             setShowNoChangesValidation(false);
         }
-    }, [hasQualifyingChanges]);
-
-    // Never carry this validation error between documents.
-    useEffect(() => {
-        setShowNoChangesValidation(false);
-    }, [documentId]);
+    }
 
     useEffect(() => {
         if (
@@ -133,7 +151,10 @@ export function useApplyRedactions({
     }
 
     async function handleApplyRedactions() {
-        if (applyInFlightRef.current) {
+        if (
+            applyInFlightRef.current ||
+            isConnectionBlocked?.()
+        ) {
             return;
         }
 
@@ -191,6 +212,14 @@ export function useApplyRedactions({
                 pageStatuses,
             );
 
+            // Connectivity may have changed while waiting
+            // for the final persistence acknowledgement.
+            if (isConnectionBlocked?.()) {
+                throw new Error(
+                    "Connection interrupted before Apply.",
+                );
+            }
+
             const applyResponse =
                 await fetchJson<ApplyRedactionsResponse>(
                     `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentData.documentId}/apply-redactions`,
@@ -216,6 +245,16 @@ export function useApplyRedactions({
         } catch {
             // Unlock on failure so the user can retry.
             applyInFlightRef.current = false;
+            releaseApplyReservation?.();
+
+            if (isConnectionBlocked?.()) {
+                // The connection recovery flow owns this
+                // error. Do not clear its state, display a
+                // competing alert or move focus behind it.
+                setIsApplyingRedactions(false);
+                return;
+            }
+
             showApplyFailureAlert();
         }
     }
