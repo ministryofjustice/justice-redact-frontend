@@ -4,6 +4,7 @@ metadata:
   name: justice-redact-frontend
   namespace: ${NAMESPACE}
   annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-production
     external-dns.alpha.kubernetes.io/aws-weight: '100'
     external-dns.alpha.kubernetes.io/set-identifier: 'justice-redact-frontend-${NAMESPACE}-green'
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
@@ -39,5 +40,3 @@ spec:
                 name: justice-redact-frontend
                 port:
                   number: 80
-
-#Once cutover to `justice-redact.service.justice.gov.uk` is complete, remove `justice-redact.apps.live.cloud-platform.service.justice.gov.uk` from `certificate.yml` and `ingress.yml` so only the canonical custom domain remains.
