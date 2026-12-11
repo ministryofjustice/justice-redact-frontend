@@ -10,15 +10,20 @@ import {
 import { useRouter } from "next/navigation";
 import { usePageTitle } from "../components/PageTitle";
 
-import { fetchJson } from "../lib/api";
+import {
+    isCohortAccessDenied,
+    requestVerificationEmail,
+} from "../lib/requestVerification";
 
 import {
+    clearVerificationEmail,
     getVerificationEmail,
     subscribeToVerificationEmail,
 } from "../lib/verificationEmail";
 
 export default function ResendEmailPage() {
     const router = useRouter();
+    const isRedirectingToAccessDenied = useRef(false);
 
     const email = useSyncExternalStore(
         subscribeToVerificationEmail,
@@ -49,7 +54,7 @@ export default function ResendEmailPage() {
     }, [hasServiceError]);
 
     useEffect(() => {
-        if (!email) {
+        if (!email && !isRedirectingToAccessDenied.current) {
             router.replace("/");
         }
     }, [email, router]);
@@ -63,23 +68,17 @@ export default function ResendEmailPage() {
         setIsSubmitting(true);
 
         try {
-            await fetchJson(
-                `${process.env.NEXT_PUBLIC_API_BASE_URL}/auth/request-verification`,
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type":
-                            "application/json",
-                    },
-                    body: JSON.stringify({
-                        email,
-                    }),
-                    redirectOnUnauthorized: false,
-                },
-            );
+            await requestVerificationEmail(email);
 
             router.replace("/check-email");
-        } catch {
+        } catch (error) {
+            if (isCohortAccessDenied(error)) {
+                isRedirectingToAccessDenied.current = true;
+                clearVerificationEmail();
+                router.replace("/access-denied");
+                return;
+            }
+
             setHasServiceError(true);
         } finally {
             setIsSubmitting(false);

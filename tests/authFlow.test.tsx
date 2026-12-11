@@ -533,3 +533,296 @@ describe("email journey pages", () => {
         });
     });
 });
+
+
+
+describe("pre-verification cohort eligibility", () => {
+    async function submitStartEmail(email: string) {
+        render(<StartPage />);
+
+        await screen.findByRole("heading", {
+            name: "Start using Justice Redact",
+        });
+
+        fireEvent.change(
+            screen.getByLabelText(
+                "Enter your justice.gov.uk email address",
+            ),
+            {
+                target: {
+                    value: email,
+                },
+            },
+        );
+
+        fireEvent.click(
+            screen.getByRole("button", {
+                name: "Send email",
+            }),
+        );
+    }
+
+    function cohortAccessDeniedError() {
+        return new ApiError(
+            "You cannot use Justice Redact yet",
+            403,
+            false,
+        );
+    }
+
+    it("redirects an ineligible email directly to access denied", async () => {
+        setVerificationEmail(
+            "previous@justice.gov.uk",
+        );
+
+        mockedFetchJson
+            .mockRejectedValueOnce(
+                unauthorizedError(),
+            )
+            .mockRejectedValueOnce(
+                cohortAccessDeniedError(),
+            );
+
+        await submitStartEmail(
+            "NOT-IN-COHORT@JUSTICE.GOV.UK",
+        );
+
+        await waitFor(() => {
+            expect(router.push).toHaveBeenCalledExactlyOnceWith(
+                "/access-denied",
+            );
+        });
+
+        expect(mockedFetchJson).toHaveBeenCalledTimes(2);
+
+        expect(mockedFetchJson).toHaveBeenLastCalledWith(
+            "http://localhost:8000/auth/request-verification",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    email: "not-in-cohort@justice.gov.uk",
+                }),
+                redirectOnUnauthorized: false,
+            },
+        );
+
+        expect(router.push).not.toHaveBeenCalledWith(
+            "/check-email",
+        );
+
+        expect(getVerificationEmail()).toBeNull();
+    });
+
+    it.each([403, 500, 503, null])(
+        "preserves the start page service error for unrelated failure %s",
+        async (status) => {
+            mockedFetchJson
+                .mockRejectedValueOnce(
+                    unauthorizedError(),
+                )
+                .mockRejectedValueOnce(
+                    new ApiError(
+                        "The service is temporarily unavailable.",
+                        status,
+                        status !== 403,
+                    ),
+                );
+
+            await submitStartEmail(
+                "vetter@justice.gov.uk",
+            );
+
+            const errorSummary = await screen.findByRole(
+                "alert",
+            );
+
+            expect(errorSummary.textContent).toContain(
+                "There is a problem with the service. Try again later.",
+            );
+
+            expect(router.push).not.toHaveBeenCalled();
+            expect(getVerificationEmail()).toBeNull();
+        },
+    );
+
+    it("preserves email validation when the backend returns 400", async () => {
+        mockedFetchJson
+            .mockRejectedValueOnce(
+                unauthorizedError(),
+            )
+            .mockRejectedValueOnce(
+                new ApiError(
+                    "Enter an approved Justice email address",
+                    400,
+                    false,
+                ),
+            );
+
+        await submitStartEmail(
+            "vetter@justice.gov.uk",
+        );
+
+        const errorSummary = await screen.findByRole(
+            "alert",
+        );
+
+        expect(errorSummary.textContent).toContain(
+            "Enter an email address in the format name@justice.gov.uk",
+        );
+
+        expect(router.push).not.toHaveBeenCalled();
+        expect(getVerificationEmail()).toBeNull();
+    });
+
+    it("continues to the check email page when an eligible user resends", async () => {
+        setVerificationEmail(
+            "vetter@justice.gov.uk",
+        );
+
+        mockedFetchJson.mockResolvedValueOnce({
+            status: "verification_email_sent",
+        });
+
+        render(<ResendEmailPage />);
+
+        fireEvent.click(
+            screen.getByRole("button", {
+                name: "Resend confirmation email",
+            }),
+        );
+
+        await waitFor(() => {
+            expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+                "/check-email",
+            );
+        });
+
+        expect(mockedFetchJson).toHaveBeenCalledExactlyOnceWith(
+            "http://localhost:8000/auth/request-verification",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    email: "vetter@justice.gov.uk",
+                }),
+                redirectOnUnauthorized: false,
+            },
+        );
+
+        expect(getVerificationEmail()).toBe(
+            "vetter@justice.gov.uk",
+        );
+    });
+
+    it("redirects to access denied when a user loses access before resending", async () => {
+        setVerificationEmail(
+            "vetter@justice.gov.uk",
+        );
+
+        mockedFetchJson.mockRejectedValueOnce(
+            cohortAccessDeniedError(),
+        );
+
+        render(<ResendEmailPage />);
+
+        fireEvent.click(
+            screen.getByRole("button", {
+                name: "Resend confirmation email",
+            }),
+        );
+
+        await waitFor(() => {
+            expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+                "/access-denied",
+            );
+        });
+
+        expect(mockedFetchJson).toHaveBeenCalledTimes(1);
+
+        expect(router.replace).not.toHaveBeenCalledWith(
+            "/check-email",
+        );
+
+        expect(getVerificationEmail()).toBeNull();
+    });
+
+    it.each([403, 500, 503, null])(
+        "preserves resend service errors for unrelated failure %s",
+        async (status) => {
+            setVerificationEmail(
+                "vetter@justice.gov.uk",
+            );
+
+            mockedFetchJson.mockRejectedValueOnce(
+                new ApiError(
+                    "The service is temporarily unavailable.",
+                    status,
+                    status !== 403,
+                ),
+            );
+
+            render(<ResendEmailPage />);
+
+            fireEvent.click(
+                screen.getByRole("button", {
+                    name: "Resend confirmation email",
+                }),
+            );
+
+            const errorSummary = await screen.findByRole(
+                "alert",
+            );
+
+            expect(errorSummary.textContent).toMatch(
+                /There is a problem sending\s+the confirmation email/,
+            );
+
+            expect(router.replace).not.toHaveBeenCalled();
+
+            expect(getVerificationEmail()).toBe(
+                "vetter@justice.gov.uk",
+            );
+        },
+    );
+
+    it("does not mistake an unrelated confirmation 403 for cohort rejection", async () => {
+        setVerificationEmail(
+            "vetter@justice.gov.uk",
+        );
+
+        window.history.replaceState(
+            {},
+            "",
+            "/confirm-email#token=email-secret",
+        );
+
+        mockedFetchJson.mockRejectedValueOnce(
+            new ApiError(
+                "Forbidden",
+                403,
+                false,
+            ),
+        );
+
+        render(<ConfirmEmailPage />);
+
+        await screen.findByRole("heading", {
+            level: 1,
+        });
+
+        expect(router.replace).not.toHaveBeenCalled();
+
+        expect(getVerificationEmail()).toBe(
+            "vetter@justice.gov.uk",
+        );
+
+        expect(window.location.hash).toBe(
+            "#token=email-secret",
+        );
+    });
+});
