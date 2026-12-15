@@ -18,9 +18,15 @@ export function getVerificationEmail():
 }
 
 export function clearVerificationEmail() {
-    window.sessionStorage.removeItem(
-        VERIFICATION_EMAIL_KEY,
-    );
+    try {
+        window.sessionStorage.removeItem(
+            VERIFICATION_EMAIL_KEY,
+        );
+    } catch {
+        console.warn(
+            "Unable to clear verification email storage.",
+        );
+    }
 }
 
 export function subscribeToVerificationEmail() {
