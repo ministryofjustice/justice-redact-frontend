@@ -1743,3 +1743,113 @@ test.describe("Accessible Review page actions", () => {
         }
     });
 });
+
+test("Beta banner links open new tabs without disrupting Review decisions", async ({
+    page,
+    context,
+}) => {
+    const feedbackUrl =
+        "https://www.smartsurvey.co.uk/t/JusticeRedactBeta/";
+
+    await context.route(feedbackUrl, async route => {
+        await route.fulfill({
+            status: 200,
+            contentType: "text/html",
+            body: "<html><body>Feedback test</body></html>",
+        });
+    });
+
+    await mockReview(page);
+    await openReview(page);
+
+    const originalUrl = page.url();
+
+    await page.getByRole("button", {
+        name: "Delete page 1",
+        exact: true,
+    }).click();
+
+    const restoreButton = page.getByRole("button", {
+        name: "Restore page 1",
+        exact: true,
+    });
+
+    await expect(restoreButton).toBeVisible();
+
+    const banner = page.locator(
+        ".jr-review-root > .govuk-phase-banner",
+    );
+
+    await expect(banner).toBeVisible();
+
+    // Only the Review-specific banner should be visible.
+    await expect(
+        page.locator(
+            ".jr-app-header > .govuk-phase-banner",
+        ),
+    ).toBeHidden();
+
+    const links = [
+        {
+            name: "Give us feedback and report issues (opens in a new tab)",
+            href: feedbackUrl,
+        },
+        {
+            name: "contact the Justice Redact team (opens in a new tab)",
+            href: "/contact",
+        },
+    ];
+
+    for (const link of links) {
+        const anchor = banner.getByRole("link", {
+            name: link.name,
+            exact: true,
+        });
+
+        await expect(anchor).toBeVisible();
+
+        const [newTab] = await Promise.all([
+            context.waitForEvent("page"),
+            anchor.click(),
+        ]);
+
+        try {
+            await expect(newTab).toHaveURL(
+                new URL(link.href, originalUrl).href,
+            );
+
+            expect(
+                await newTab.evaluate(
+                    () => window.opener === null,
+                ),
+            ).toBe(true);
+
+            expect(page.isClosed()).toBe(false);
+
+            await expect(page).toHaveURL(originalUrl);
+
+            await expect(restoreButton).toBeVisible();
+
+            await expect(
+                page.locator(".jr-review-page .govuk-tag"),
+            ).toHaveText("Deleted");
+        } finally {
+            await newTab.close();
+        }
+    }
+
+    // Confirm that Review remains interactive after
+    // visiting both Beta banner links.
+    await restoreButton.click();
+
+    await expect(
+        page.getByRole("button", {
+            name: "Delete page 1",
+            exact: true,
+        }),
+    ).toBeVisible();
+
+    await expect(
+        page.locator("#review-page-action-announcement"),
+    ).toHaveText("Page 1 has been restored.");
+});
