@@ -12,8 +12,14 @@ import { usePageTitle } from "./components/PageTitle";
 import { ApiError, fetchJson } from "./lib/api";
 
 import {
+    clearVerificationEmail,
     setVerificationEmail,
 } from "./lib/verificationEmail";
+
+import {
+    isCohortAccessDenied,
+    requestVerificationEmail,
+} from "./lib/requestVerification";
 
 type CurrentUserResponse = {
     userId: string;
@@ -107,6 +113,10 @@ export default function StartPage() {
     ) {
         event.preventDefault();
 
+        if (isSubmitting) {
+            return;
+        }
+
         const normalisedEmail = email.trim().toLowerCase();
 
         setEmailError(null);
@@ -120,24 +130,20 @@ export default function StartPage() {
         setIsSubmitting(true);
 
         try {
-            await fetchJson(
-                `${process.env.NEXT_PUBLIC_API_BASE_URL}/auth/request-verification`,
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                        email: normalisedEmail,
-                    }),
-                    redirectOnUnauthorized: false,
-                },
+            await requestVerificationEmail(
+                normalisedEmail,
             );
 
             setVerificationEmail(normalisedEmail);
 
             router.push("/check-email");
         } catch (error) {
+            if (isCohortAccessDenied(error)) {
+                clearVerificationEmail();
+                router.push("/access-denied");
+                return;
+            }
+
             if (
                 error instanceof ApiError &&
                 error.status === 400

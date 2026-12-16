@@ -104,8 +104,6 @@ function ReviewDocument({
   returnToEnd: boolean;
   resumeExpiresAt: string | null;
 }) {
-  // A user-selected range takes precedence over the initial
-  // range derived from the document and return-to-end route.
   const [selectedRangeStartOverride, setSelectedRangeStart] =
     useState<number | null>(null);
 
@@ -118,6 +116,7 @@ function ReviewDocument({
     addImageAreaDecision,
     pageStatuses,
     setPageStatuses,
+    pageActionAnnouncement,
     hasLoadedPersistedDecisions,
     decisionLoadError,
     decisionSaveError,
@@ -956,6 +955,18 @@ function ReviewDocument({
 
   return (
     <div className="jr-review-root">
+      <div
+        id="review-page-action-announcement"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="govuk-visually-hidden"
+      >
+        <span key={pageActionAnnouncement.revision}>
+          {pageActionAnnouncement.text}
+        </span>
+      </div>
+
       {redactionRemoveMenu &&
         !isReviewInteractionLocked && (
           <button

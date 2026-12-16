@@ -7,6 +7,9 @@ import { useRouter } from "next/navigation";
 
 import { ApiError, fetchJson } from "../lib/api";
 import {
+    isCohortAccessDenied,
+} from "../lib/requestVerification";
+import {
     clearVerificationEmail,
 } from "../lib/verificationEmail";
 import ErrorPageHeading from "../components/ErrorPageHeading";
@@ -107,10 +110,7 @@ export default function ConfirmEmailPage() {
                     }
                 }
 
-                if (
-                    error instanceof ApiError &&
-                    error.status === 403
-                ) {
+                if (isCohortAccessDenied(error)) {
                     window.history.replaceState(
                         null,
                         "",

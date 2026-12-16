@@ -29,5 +29,44 @@ export default function GovukInit() {
         void initialiseGovuk(document.body);
     }, [pathname]);
 
+    useEffect(() => {
+        const scope = document.querySelector<HTMLElement>(
+            ".jr-app-header",
+        );
+
+        if (!scope) {
+            return;
+        }
+
+        let cancelled = false;
+
+        async function initialiseMojHeader() {
+            try {
+                const moj = await import(
+                    "@ministryofjustice/frontend/moj/all.mjs"
+                );
+
+                if (cancelled || !scope?.isConnected) {
+                    return;
+                }
+
+                moj.initAll({ scope });
+            } catch (error) {
+                if (!cancelled) {
+                    console.error(
+                        "MOJ header initialisation failed:",
+                        error,
+                    );
+                }
+            }
+        }
+
+        void initialiseMojHeader();
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
     return null;
 }

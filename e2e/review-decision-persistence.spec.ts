@@ -1494,3 +1494,362 @@ test("does not announce restoration before dependent Review pages load", async (
         releasePageRequest();
     }
 });
+
+test.describe("Accessible Review page actions", () => {
+    test("provides an initially empty persistent status region", async ({
+        page,
+    }) => {
+        await mockReview(page);
+        await openReview(page);
+
+        const announcement = page.locator(
+            "#review-page-action-announcement",
+        );
+
+        await expect(announcement).toHaveCount(1);
+        await expect(announcement).toHaveAttribute(
+            "role",
+            "status",
+        );
+        await expect(announcement).toHaveAttribute(
+            "aria-live",
+            "polite",
+        );
+        await expect(announcement).toHaveAttribute(
+            "aria-atomic",
+            "true",
+        );
+        await expect(announcement).toHaveClass(
+            "govuk-visually-hidden",
+        );
+        await expect(announcement).toHaveText("");
+    });
+
+    test("announces deletion and restores keyboard focus", async ({
+        page,
+    }) => {
+        await mockReview(page);
+        await openReview(page);
+
+        const announcement = page.locator(
+            "#review-page-action-announcement",
+        );
+
+        const deleteButton = page.getByRole("button", {
+            name: "Delete page 1",
+            exact: true,
+        });
+
+        await deleteButton.focus();
+        await deleteButton.press("Enter");
+
+        await expect(announcement).toHaveText(
+            "Page 1 has been deleted.",
+        );
+
+        await expect(
+            page.getByRole("button", {
+                name: "Restore page 1",
+                exact: true,
+            }),
+        ).toBeFocused();
+
+        await expect(
+            page.locator(".jr-review-page .govuk-tag"),
+        ).toHaveText("Deleted");
+    });
+
+    test("announces exemption and restores keyboard focus", async ({
+        page,
+    }) => {
+        await mockReview(page);
+        await openReview(page);
+
+        const exemptButton = page.getByRole("button", {
+            name: "Exempt page 1",
+            exact: true,
+        });
+
+        await exemptButton.focus();
+        await exemptButton.press("Space");
+
+        await expect(
+            page.locator("#review-page-action-announcement"),
+        ).toHaveText("Page 1 has been exempted.");
+
+        await expect(
+            page.getByRole("button", {
+                name: "Restore page 1",
+                exact: true,
+            }),
+        ).toBeFocused();
+
+        await expect(
+            page.locator(".jr-review-page .govuk-tag"),
+        ).toHaveText("Exempted");
+    });
+
+    for (const action of ["Delete", "Exempt"] as const) {
+        test(`announces restoration after ${action.toLowerCase()}`, async ({
+            page,
+        }) => {
+            await mockReview(page);
+            await openReview(page);
+
+            await page.getByRole("button", {
+                name: `${action} page 1`,
+                exact: true,
+            }).click();
+
+            const restoreButton =
+                page.getByRole("button", {
+                    name: "Restore page 1",
+                    exact: true,
+                });
+
+            await restoreButton.focus();
+            await restoreButton.press("Enter");
+
+            await expect(
+                page.locator(
+                    "#review-page-action-announcement",
+                ),
+            ).toHaveText("Page 1 has been restored.");
+
+            await expect(
+                page.getByRole("button", {
+                    name: "Exempt page 1",
+                    exact: true,
+                }),
+            ).toBeFocused();
+
+            await expect(
+                page.locator(".jr-review-page .govuk-tag"),
+            ).toHaveCount(0);
+
+            await expect(
+                page.getByRole("button", {
+                    name: "Delete page 1",
+                    exact: true,
+                }),
+            ).toBeVisible();
+        });
+    }
+
+    test("announces repeated actions without replacing the live region", async ({
+        page,
+    }) => {
+        await mockReview(page);
+        await openReview(page);
+
+        const announcement = page.locator(
+            "#review-page-action-announcement",
+        );
+
+        // Attach a test-only marker to verify that React retains
+        // the original live-region DOM element.
+        await announcement.evaluate(element => {
+            element.setAttribute(
+                "data-test-persistent-region",
+                "original",
+            );
+        });
+
+        for (let iteration = 0; iteration < 2; iteration++) {
+            await page.getByRole("button", {
+                name: "Delete page 1",
+                exact: true,
+            }).click();
+
+            await expect(announcement).toHaveText(
+                "Page 1 has been deleted.",
+            );
+
+            await page.getByRole("button", {
+                name: "Restore page 1",
+                exact: true,
+            }).click();
+
+            await expect(announcement).toHaveText(
+                "Page 1 has been restored.",
+            );
+        }
+
+        await expect(announcement).toHaveAttribute(
+            "data-test-persistent-region",
+            "original",
+        );
+
+        await expect(announcement).toHaveCount(1);
+    });
+
+    test("does not announce a previously persisted page decision", async ({
+        page,
+    }) => {
+        await mockReview(page, {
+            initialDecisions: [deletedPageDecision],
+        });
+
+        await openReview(page);
+
+        await expect(
+            page.getByRole("button", {
+                name: "Restore page 1",
+                exact: true,
+            }),
+        ).toBeVisible();
+
+        await expect(
+            page.locator("#review-page-action-announcement"),
+        ).toHaveText("");
+    });
+
+    test("does not announce page actions rejected while offline", async ({
+        page,
+    }) => {
+        await mockReview(page);
+        await openReview(page);
+
+        const announcement = page.locator(
+            "#review-page-action-announcement",
+        );
+
+        await expect(announcement).toHaveText("");
+
+        try {
+            await page.context().setOffline(true);
+
+            await expectConnectionInterrupted(page);
+
+            // Exercise the underlying callback even when
+            // normal interaction is blocked by the modal.
+            const deleteButton = page
+                .locator(".jr-review-page__actions button")
+                .filter({ hasText: "Delete page 1" });
+
+            await expect(deleteButton).toHaveCount(1);
+
+            await deleteButton.evaluate(element => {
+                (element as HTMLButtonElement).click();
+            });
+
+            await expect(announcement).toHaveText("");
+
+            await expect(
+                page.locator(".jr-review-page .govuk-tag"),
+            ).toHaveCount(0);
+        } finally {
+            await page.context().setOffline(false);
+        }
+    });
+});
+
+test("Beta banner links open new tabs without disrupting Review decisions", async ({
+    page,
+    context,
+}) => {
+    const feedbackUrl =
+        "https://www.smartsurvey.co.uk/t/JusticeRedactBeta/";
+
+    await context.route(feedbackUrl, async route => {
+        await route.fulfill({
+            status: 200,
+            contentType: "text/html",
+            body: "<html><body>Feedback test</body></html>",
+        });
+    });
+
+    await mockReview(page);
+    await openReview(page);
+
+    const originalUrl = page.url();
+
+    await page.getByRole("button", {
+        name: "Delete page 1",
+        exact: true,
+    }).click();
+
+    const restoreButton = page.getByRole("button", {
+        name: "Restore page 1",
+        exact: true,
+    });
+
+    await expect(restoreButton).toBeVisible();
+
+    const banner = page.locator(
+        ".jr-review-root > .govuk-phase-banner",
+    );
+
+    await expect(banner).toBeVisible();
+
+    // Only the Review-specific banner should be visible.
+    await expect(
+        page.locator(
+            ".jr-app-header > .govuk-phase-banner",
+        ),
+    ).toBeHidden();
+
+    const links = [
+        {
+            name: "Give us feedback and report issues (opens in a new tab)",
+            href: feedbackUrl,
+        },
+        {
+            name: "contact the Justice Redact team (opens in a new tab)",
+            href: "/contact",
+        },
+    ];
+
+    for (const link of links) {
+        const anchor = banner.getByRole("link", {
+            name: link.name,
+            exact: true,
+        });
+
+        await expect(anchor).toBeVisible();
+
+        const [newTab] = await Promise.all([
+            context.waitForEvent("page"),
+            anchor.click(),
+        ]);
+
+        try {
+            await expect(newTab).toHaveURL(
+                new URL(link.href, originalUrl).href,
+            );
+
+            expect(
+                await newTab.evaluate(
+                    () => window.opener === null,
+                ),
+            ).toBe(true);
+
+            expect(page.isClosed()).toBe(false);
+
+            await expect(page).toHaveURL(originalUrl);
+
+            await expect(restoreButton).toBeVisible();
+
+            await expect(
+                page.locator(".jr-review-page .govuk-tag"),
+            ).toHaveText("Deleted");
+        } finally {
+            await newTab.close();
+        }
+    }
+
+    // Confirm that Review remains interactive after
+    // visiting both Beta banner links.
+    await restoreButton.click();
+
+    await expect(
+        page.getByRole("button", {
+            name: "Delete page 1",
+            exact: true,
+        }),
+    ).toBeVisible();
+
+    await expect(
+        page.locator("#review-page-action-announcement"),
+    ).toHaveText("Page 1 has been restored.");
+});
