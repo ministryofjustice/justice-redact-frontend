@@ -319,3 +319,272 @@ describe("Review page header", () => {
         }
     });
 });
+
+describe("Review page action focus management", () => {
+    it("moves focus from Delete to Restore after deletion", () => {
+        const props = createProps();
+
+        const { rerender } = render(
+            <ReviewPageHeader
+                {...props}
+                pageNumber={7}
+            />,
+        );
+
+        const deleteButton = screen.getByRole("button", {
+            name: "Delete page 7",
+        });
+
+        deleteButton.focus();
+
+        fireEvent.click(deleteButton);
+
+        expect(props.onDelete)
+            .toHaveBeenCalledExactlyOnceWith(7);
+
+        rerender(
+            <ReviewPageHeader
+                {...props}
+                pageNumber={7}
+                pageStatus="deleted"
+            />,
+        );
+
+        expect(document.activeElement).toBe(
+            screen.getByRole("button", {
+                name: "Restore page 7",
+            }),
+        );
+    });
+
+    it("moves focus from Exempt to Restore after exemption", () => {
+        const props = createProps();
+
+        const { rerender } = render(
+            <ReviewPageHeader {...props} />,
+        );
+
+        const exemptButton = screen.getByRole("button", {
+            name: "Exempt page 1",
+        });
+
+        exemptButton.focus();
+
+        fireEvent.click(exemptButton);
+
+        expect(props.onExempt)
+            .toHaveBeenCalledExactlyOnceWith(1);
+
+        rerender(
+            <ReviewPageHeader
+                {...props}
+                pageStatus="exempted"
+            />,
+        );
+
+        expect(document.activeElement).toBe(
+            screen.getByRole("button", {
+                name: "Restore page 1",
+            }),
+        );
+    });
+
+    it.each([
+        "deleted",
+        "exempted",
+    ] as const)(
+        "moves focus from Restore to Exempt after restoring a %s page",
+        (pageStatus) => {
+            const props = createProps();
+
+            const { rerender } = render(
+                <ReviewPageHeader
+                    {...props}
+                    pageStatus={pageStatus}
+                />,
+            );
+
+            const restoreButton =
+                screen.getByRole("button", {
+                    name: "Restore page 1",
+                });
+
+            restoreButton.focus();
+
+            fireEvent.click(restoreButton);
+
+            expect(props.onRestore)
+                .toHaveBeenCalledExactlyOnceWith(1);
+
+            rerender(
+                <ReviewPageHeader {...props} />,
+            );
+
+            expect(document.activeElement).toBe(
+                screen.getByRole("button", {
+                    name: "Exempt page 1",
+                }),
+            );
+        },
+    );
+
+    it("does not move focus when a decision is rejected", () => {
+        const props = createProps();
+
+        const { rerender } = render(
+            <ReviewPageHeader {...props} />,
+        );
+
+        const deleteButton =
+            screen.getByRole("button", {
+                name: "Delete page 1",
+            });
+
+        deleteButton.focus();
+
+        fireEvent.click(deleteButton);
+
+        // The parent has not accepted the status change.
+        rerender(
+            <ReviewPageHeader {...props} />,
+        );
+
+        expect(document.activeElement).toBe(deleteButton);
+
+        expect(
+            screen.queryByRole("button", {
+                name: "Restore page 1",
+            }),
+        ).toBeNull();
+    });
+
+    it("does not move focus when loading a persisted decision", () => {
+        const props = createProps();
+
+        render(
+            <>
+                <button type="button">
+                    Unrelated action
+                </button>
+
+                <ReviewPageHeader
+                    {...props}
+                    pageStatus="deleted"
+                />
+            </>,
+        );
+
+        const unrelated =
+            screen.getByRole("button", {
+                name: "Unrelated action",
+            });
+
+        unrelated.focus();
+
+        expect(document.activeElement).toBe(unrelated);
+    });
+
+    it("does not steal focus from another control", () => {
+        const props = createProps();
+
+        function renderHeader(
+            pageStatus?: "deleted" | "exempted",
+        ) {
+            return (
+                <>
+                    <button type="button">
+                        Unrelated action
+                    </button>
+
+                    <ReviewPageHeader
+                        {...props}
+                        pageStatus={pageStatus}
+                    />
+                </>
+            );
+        }
+
+        const { rerender } = render(renderHeader());
+
+        const deleteButton =
+            screen.getByRole("button", {
+                name: "Delete page 1",
+            });
+
+        deleteButton.focus();
+
+        fireEvent.click(deleteButton);
+
+        const unrelated =
+            screen.getByRole("button", {
+                name: "Unrelated action",
+            });
+
+        unrelated.focus();
+
+        rerender(renderHeader("deleted"));
+
+        expect(document.activeElement).toBe(unrelated);
+    });
+
+    it("does not steal focus from an active modal", () => {
+        const props = createProps();
+
+        const { rerender } = render(
+            <ReviewPageHeader {...props} />,
+        );
+
+        const deleteButton =
+            screen.getByRole("button", {
+                name: "Delete page 1",
+            });
+
+        deleteButton.focus();
+
+        fireEvent.click(deleteButton);
+
+        rerender(
+            <>
+                <ReviewPageHeader
+                    {...props}
+                    pageStatus="deleted"
+                />
+
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Connection interrupted"
+                >
+                    Connection interrupted
+                </div>
+            </>,
+        );
+
+        expect(document.activeElement).not.toBe(
+            screen.getByRole("button", {
+                name: "Restore page 1",
+            }),
+        );
+    });
+
+    it("does not invoke page actions in Preview mode", () => {
+        const props = createProps();
+
+        const { container } = render(
+            <ReviewPageHeader
+                {...props}
+                isPreviewMode
+            />,
+        );
+
+        const group = getActionGroup(container);
+
+        for (const button of group.querySelectorAll("button")) {
+            fireEvent.click(button);
+        }
+
+        expect(props.onDelete).not.toHaveBeenCalled();
+        expect(props.onExempt).not.toHaveBeenCalled();
+        expect(props.onRestore).not.toHaveBeenCalled();
+    });
+});

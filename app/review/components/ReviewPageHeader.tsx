@@ -1,3 +1,9 @@
+import {
+    useLayoutEffect,
+    useRef,
+    type MouseEvent,
+} from "react";
+
 import type { PageStatus } from "../types";
 
 type ReviewPageHeaderProps = {
@@ -17,6 +23,79 @@ export default function ReviewPageHeader({
     onDelete,
     onRestore,
 }: ReviewPageHeaderProps) {
+    const firstActionRef =
+        useRef<HTMLButtonElement | null>(null);
+
+    const pendingFocusRef = useRef<{
+        origin: HTMLButtonElement;
+        pageNumber: number;
+        expectedStatus: PageStatus | undefined;
+    } | null>(null);
+
+    useLayoutEffect(() => {
+        const pending = pendingFocusRef.current;
+
+        if (!pending) {
+            return;
+        }
+
+        pendingFocusRef.current = null;
+
+        if (
+            isPreviewMode ||
+            pending.pageNumber !== pageNumber ||
+            pending.expectedStatus !== pageStatus
+        ) {
+            return;
+        }
+
+        const target = firstActionRef.current;
+
+        if (
+            !target ||
+            !target.isConnected ||
+            target.disabled ||
+            target.closest("[inert]") ||
+            document.querySelector(
+                '[role="dialog"][aria-modal="true"]',
+            )
+        ) {
+            return;
+        }
+
+        const activeElement = document.activeElement;
+
+        if (
+            activeElement === pending.origin ||
+            activeElement === document.body
+        ) {
+            target.focus({ preventScroll: true });
+        }
+    }, [pageNumber, pageStatus, isPreviewMode]);
+
+    function handlePageAction(
+        event: MouseEvent<HTMLButtonElement>,
+        expectedStatus: PageStatus | undefined,
+        action: (pageNumber: number) => void,
+    ) {
+        if (isPreviewMode) {
+            return;
+        }
+
+        const origin = event.currentTarget;
+
+        pendingFocusRef.current =
+            document.activeElement === origin
+                ? {
+                    origin,
+                    pageNumber,
+                    expectedStatus,
+                }
+                : null;
+
+        action(pageNumber);
+    }
+
     return (
         <>
             <div className="jr-review-page__header">
@@ -31,8 +110,8 @@ export default function ReviewPageHeader({
                     {pageStatus && (
                         <strong
                             className={`govuk-tag ${pageStatus === "deleted"
-                                    ? "govuk-tag--red"
-                                    : "govuk-tag--yellow"
+                                ? "govuk-tag--red"
+                                : "govuk-tag--yellow"
                                 }`}
                         >
                             {pageStatus === "deleted" ? "Deleted" : "Exempted"}
@@ -55,7 +134,12 @@ export default function ReviewPageHeader({
                         type="button"
                         className="govuk-button govuk-button--secondary"
                         data-module="govuk-button"
-                        onClick={() => onRestore(pageNumber)}
+                        ref={firstActionRef}
+                        onClick={(event) => handlePageAction(
+                            event,
+                            undefined,
+                            onRestore,
+                        )}
                     >
                         Restore page {pageNumber}
                     </button>
@@ -65,7 +149,12 @@ export default function ReviewPageHeader({
                             type="button"
                             className="govuk-button govuk-button--secondary"
                             data-module="govuk-button"
-                            onClick={() => onExempt(pageNumber)}
+                            ref={firstActionRef}
+                            onClick={(event) => handlePageAction(
+                                event,
+                                "exempted",
+                                onExempt,
+                            )}
                         >
                             Exempt page {pageNumber}
                         </button>
@@ -74,7 +163,11 @@ export default function ReviewPageHeader({
                             type="button"
                             className="govuk-button govuk-button--secondary"
                             data-module="govuk-button"
-                            onClick={() => onDelete(pageNumber)}
+                            onClick={(event) => handlePageAction(
+                                event,
+                                "deleted",
+                                onDelete,
+                            )}
                         >
                             Delete page {pageNumber}
                         </button>
