@@ -10,8 +10,8 @@ spec:
     kind: Deployment
     name: justice-redact-frontend
 
-  minReplicas: 10
-  maxReplicas: 15
+  minReplicas: 2
+  maxReplicas: 6
 
   metrics:
     - type: Resource
