@@ -16,6 +16,10 @@ import type {
     NewImageArea,
 } from "../../../app/review/imageAreaNumbering";
 
+import {
+    getPageActionAnnouncement,
+} from "../../../app/review/pageActionAnnouncement";
+
 import type {
     ManualDecision,
     PageStatus,
@@ -37,6 +41,14 @@ export function useReviewDecisionPersistence(
     const [view, setView] = useState(
         createInitialPersistenceView,
     );
+
+    const [
+        pageActionAnnouncement,
+        setPageActionAnnouncement,
+    ] = useState({
+        text: "",
+        revision: 0,
+    });
 
     const coordinatorRef = useRef<Coordinator | null>(
         null,
@@ -94,9 +106,28 @@ export function useReviewDecisionPersistence(
     const setPageStatuses: Dispatch<
         SetStateAction<Record<number, PageStatus>>
     > = useCallback(action => {
-        coordinatorRef.current?.setPageStatuses(
-            action,
+        const change =
+            coordinatorRef.current?.setPageStatuses(
+                action,
+            );
+
+        if (!change) {
+            return;
+        }
+
+        const text = getPageActionAnnouncement(
+            change.previous,
+            change.current,
         );
+
+        if (!text) {
+            return;
+        }
+
+        setPageActionAnnouncement(previous => ({
+            text,
+            revision: previous.revision + 1,
+        }));
     }, []);
 
     const addImageAreaDecision = useCallback(
@@ -154,6 +185,7 @@ export function useReviewDecisionPersistence(
 
     return {
         ...view,
+        pageActionAnnouncement,
         runReviewRead,
         setManualSelections,
         setPageStatuses,

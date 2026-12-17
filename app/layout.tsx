@@ -1,8 +1,7 @@
 import "./globals.scss";
 import "@ministryofjustice/frontend/moj/moj-frontend.min.css";
 import type { Metadata } from "next";
-import Link from "next/link";
-import MojCrest from "./components/MojCrest";
+import MojHeader from "./components/MojHeader";
 import GovukInit from "./components/GovukInit";
 import PageFocusManager from "./components/PageFocusManager";
 import GovukFooter from "./components/GovukFooter";
@@ -31,33 +30,10 @@ export default function RootLayout({
           Skip to main content
         </a>
 
-        <header role="banner">
-          <div className="moj-header">
-            <div className="moj-header__container govuk-width-container">
-              <div className="moj-header__logo">
-                <MojCrest />
-
-                <div className="moj-header__content">
-                  <Link
-                    className="moj-header__link moj-header__link--organisation-name"
-                    href="/"
-                  >
-                    Ministry of Justice
-                  </Link>
-
-                  <Link
-                    className="moj-header__link moj-header__link--service-name"
-                    href="/"
-                  >
-                    Justice Redact
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </div>
-
+        <div className="jr-app-header">
+          <MojHeader />
           <BetaBanner />
-        </header>
+        </div>
 
         <div className="jr-app-content">
           <div className="govuk-width-container">

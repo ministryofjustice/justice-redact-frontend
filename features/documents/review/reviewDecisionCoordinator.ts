@@ -803,18 +803,29 @@ export function createReviewDecisionCoordinator(
     function setPageStatuses(
         action: SetStateAction<Record<number, PageStatus>>,
     ) {
-        if (!canInteract()) return;
+        if (!canInteract()) return null;
+
+        const previous = view.pageStatuses;
 
         const next = resolveAction(
-            view.pageStatuses,
+            previous,
             action,
         );
 
-        if (next === view.pageStatuses) return;
+        if (next === previous) return null;
 
         updateReviewState({
             pageStatuses: next,
         });
+
+        if (view.pageStatuses === previous) {
+            return null;
+        }
+
+        return {
+            previous,
+            current: view.pageStatuses,
+        };
     }
 
     function addImageAreaDecision(area: NewImageArea) {
@@ -857,9 +868,6 @@ export function createReviewDecisionCoordinator(
                 recoveryConflictRevision !== null &&
                 persisted.revision === recoveryConflictRevision
             ) {
-                // A revision conflict followed by an unchanged
-                // authoritative revision is inconsistent. Stop
-                // retrying rather than enter an infinite loop.
                 throw new DecisionConflictError();
             }
 
@@ -878,8 +886,6 @@ export function createReviewDecisionCoordinator(
                     persisted.revision === originalRevision + 1 &&
                     matchesInterrupted
                 ) {
-                    // The original PUT committed successfully,
-                    // but its acknowledgement was lost.
                     acknowledge(
                         uncertain.snapshot,
                         persisted.revision,
@@ -893,14 +899,11 @@ export function createReviewDecisionCoordinator(
                     )
                 ) {
                     if (matchesInterrupted) {
-                        // A no-op save was already satisfied.
                         acknowledge(
                             uncertain.snapshot,
                             persisted.revision,
                         );
                     } else {
-                        // The original write has not committed.
-                        // Replay it with its original revision.
                         await writeSnapshot(
                             uncertain.snapshot,
                             originalRevision,
