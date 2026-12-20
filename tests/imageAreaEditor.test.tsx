@@ -241,6 +241,17 @@ describe("Design-aligned image-area editor", () => {
             heading.id,
         );
 
+        // Whole-image redaction requires a successfully
+        // loaded image preview.
+        expect(wholeButton().disabled).toBe(true);
+        expect(removeButton().disabled).toBe(true);
+
+        fireEvent.load(
+            document.querySelector<HTMLImageElement>(
+                "img.jr-review-image",
+            )!,
+        );
+
         expect(wholeButton().disabled).toBe(false);
         expect(removeButton().disabled).toBe(true);
 

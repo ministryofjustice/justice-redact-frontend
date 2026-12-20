@@ -21,6 +21,7 @@ type WorkflowStage = "processing" | "ready_for_review" | "uploaded";
 type DocumentStatus = {
     status: string;
     processingProgress: number;
+    processingFailureCode?: string | null;
 };
 
 async function fulfillJson(
@@ -108,7 +109,7 @@ async function mockReview(page: Page): Promise<void> {
                 documentId: DOCUMENT_ID,
                 filename: "test.pdf",
                 status: "ready_for_review",
-                pages: [reviewPage],
+                pages: [],
                 findings: [],
                 subjectDetails: {
                     subjectName: "Test Subject",
@@ -138,6 +139,8 @@ async function mockReview(page: Page): Promise<void> {
         async (route) => {
             await fulfillJson(route, {
                 documentId: DOCUMENT_ID,
+                pageStart: 1,
+                pageEnd: 1,
                 pages: [reviewPage],
             });
         },
@@ -341,6 +344,129 @@ test("failed document processing displays the service problem page", async ({
     );
 });
 
+test.describe("Processing content integrity", () => {
+    for (const scenario of [
+        {
+            code: "UNSUPPORTED_PDF_CONTENT",
+            heading: "Sorry, we cannot process your file",
+        },
+        {
+            code: "REVIEW_CONTENT_INCOMPLETE",
+            heading: "Sorry, your file did not load properly",
+        },
+    ]) {
+        test(`displays the correct screen for ${scenario.code}`, async ({
+            page,
+        }) => {
+            const stage: { value: WorkflowStage } = {
+                value: "processing",
+            };
+
+            await mockWorkflow(page, stage);
+
+            await mockStatus(page, () => ({
+                status: "failed",
+                processingProgress: 30,
+                processingFailureCode: scenario.code,
+            }));
+
+            const reviewRequests: string[] = [];
+
+            page.on("request", request => {
+                if (
+                    request.url().includes(
+                        `/documents/${DOCUMENT_ID}/review`,
+                    )
+                ) {
+                    reviewRequests.push(request.url());
+                }
+            });
+
+            await page.goto(
+                `/processing?documentId=${DOCUMENT_ID}`,
+            );
+
+            await expect(
+                page.getByRole("heading", {
+                    name: scenario.heading,
+                    exact: true,
+                }),
+            ).toBeVisible();
+
+            await expect(
+                page.getByRole("link", {
+                    name: "Contact the Justice Redact team",
+                    exact: true,
+                }),
+            ).toBeVisible();
+
+            await expect(page).toHaveURL(
+                `/processing?documentId=${DOCUMENT_ID}`,
+            );
+
+            expect(reviewRequests).toEqual([]);
+        });
+    }
+
+    test("blocks Review navigation when prefetch confirms incomplete content", async ({
+        page,
+    }) => {
+        const stage: { value: WorkflowStage } = {
+            value: "processing",
+        };
+
+        await mockWorkflow(page, stage);
+        await mockReview(page);
+
+        await page.route(
+            `${API_BASE_URL}/documents/${DOCUMENT_ID}/review/search`,
+            async route => {
+                await fulfillJson(
+                    route,
+                    {
+                        detail: {
+                            code: "REVIEW_CONTENT_INCOMPLETE",
+                            message: "Review content is incomplete or invalid",
+                        },
+                    },
+                    409,
+                );
+            },
+        );
+
+        await mockStatus(page, () => {
+            stage.value = "ready_for_review";
+
+            return {
+                status: "ready_for_review",
+                processingProgress: 100,
+            };
+        });
+
+        await page.goto(
+            `/processing?documentId=${DOCUMENT_ID}`,
+        );
+
+        await expect(
+            page.getByRole("heading", {
+                name: "Sorry, your file did not load properly",
+                exact: true,
+            }),
+        ).toBeVisible();
+
+        await expect(page).toHaveURL(
+            `/processing?documentId=${DOCUMENT_ID}`,
+        );
+
+        await expect(
+            page.getByRole("heading", {
+                name: "Make redactions",
+                exact: true,
+            }),
+        ).toHaveCount(0);
+    });
+});
+
 // 5. Back preserves the uploaded document and restores Subject details
 test("Back returns to Subject details without abandoning the document", async ({
     page,
@@ -466,7 +592,14 @@ test("waits for Back response before navigating to completed Review", async ({
 
             await fulfillJson(route, {
                 documentId: DOCUMENT_ID,
-                pages: [],
+                pages: [
+                    {
+                        pageNumber: 1,
+                        textItems: [],
+                        tables: [],
+                        images: [],
+                    },
+                ],
             });
         },
     );

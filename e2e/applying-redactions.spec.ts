@@ -124,14 +124,7 @@ test("Back cancels the exact redaction run and returns to Review", async ({
                     documentId,
                     filename: "test.pdf",
                     status: "ready_for_review",
-                    pages: [
-                        {
-                            pageNumber: 1,
-                            textItems: [],
-                            tables: [],
-                            images: [],
-                        },
-                    ],
+                    pages: [],
                     findings: [],
                     subjectDetails: {
                         subjectName: "Test Subject",
@@ -193,10 +186,12 @@ test("Back cancels the exact redaction run and returns to Review", async ({
                 },
                 body: JSON.stringify({
                     documentId,
+                    pageStart,
+                    pageEnd,
                     pages: Array.from(
-                        { length: 20 },
+                        { length: pageEnd - pageStart + 1 },
                         (_, index) => ({
-                            pageNumber: 101 + index,
+                            pageNumber: pageStart + index,
                             textItems: [],
                             tables: [],
                             images: [],

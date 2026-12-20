@@ -66,7 +66,7 @@ async function mockReview(
                     documentId,
                     filename: "test.pdf",
                     status,
-                    pages: [reviewPage],
+                    pages: [],
                     findings: [],
                     subjectDetails: {
                         subjectName: "Test Subject",
@@ -93,6 +93,8 @@ async function mockReview(
                 headers: CORS_HEADERS,
                 body: JSON.stringify({
                     documentId,
+                    pageStart: 1,
+                    pageEnd: 1,
                     pages: [reviewPage],
                 }),
             });

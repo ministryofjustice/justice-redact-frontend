@@ -9,7 +9,9 @@ export type ServiceErrorVariant =
     | 500
     | 503
     | "resume-link-not-recognised"
-    | "resume-link-expired";
+    | "resume-link-expired"
+    | "unsupported-pdf-content"
+    | "review-content-incomplete";
 
 type ServiceErrorPageProps = {
     variant: ServiceErrorVariant;
@@ -128,6 +130,60 @@ const ERROR_CONTENT: Record<
         ),
     },
 
+    "unsupported-pdf-content": {
+        heading: "Sorry, we cannot process your file",
+        body: (
+            <>
+                <p className="govuk-body">
+                    Justice Redact can only process files with text, images and
+                    tables. There was something in your file, like a video,
+                    which cannot be processed.
+                </p>
+
+                <p className="govuk-body">
+                    You should use Adobe Acrobat to make changes to the file
+                    instead.
+                </p>
+
+                <p className="govuk-body">
+                    <Link
+                        href="/contact"
+                        className="govuk-link"
+                    >
+                        Contact the Justice Redact team
+                    </Link>{" "}
+                    if you need help.
+                </p>
+            </>
+        ),
+    },
+
+    "review-content-incomplete": {
+        heading: "Sorry, your file did not load properly",
+        body: (
+            <>
+                <p className="govuk-body">
+                    This might be because there was a problem with your
+                    internet connection.
+                </p>
+
+                <p className="govuk-body">
+                    Try reloading the page. You can do this by pressing F5.
+                </p>
+
+                <p className="govuk-body">
+                    <Link
+                        href="/contact"
+                        className="govuk-link"
+                    >
+                        Contact the Justice Redact team
+                    </Link>{" "}
+                    if you need help.
+                </p>
+            </>
+        ),
+    },
+
     "resume-link-not-recognised": {
         heading: "Your link was not recognised",
         body: (
@@ -183,7 +239,9 @@ export default function ServiceErrorPage({
                     variant !== 500 &&
                     variant !== 503 &&
                     variant !== "resume-link-not-recognised" &&
-                    variant !== "resume-link-expired" && (
+                    variant !== "resume-link-expired" &&
+                    variant !== "unsupported-pdf-content" &&
+                    variant !== "review-content-incomplete" && (
                         <p className="govuk-body">
                             Contact the Justice Redact team
                         </p>

@@ -7,6 +7,7 @@ type ReviewPaginationProps = {
     pageRanges: PageRange[];
     selectedRangeStart: number;
     totalPages: number;
+    interactionLocked?: boolean;
     onSelectRangeStart: (start: number) => void;
 };
 
@@ -74,6 +75,7 @@ export default function ReviewPagination({
     pageRanges,
     selectedRangeStart,
     totalPages,
+    interactionLocked = false,
     onSelectRangeStart,
 }: ReviewPaginationProps) {
     if (pageRanges.length === 0) return null;
@@ -91,6 +93,10 @@ export default function ReviewPagination({
     const visibleItems = buildVisibleItems(pageRanges, selectedIndex);
 
     function selectRange(start: number) {
+        if (interactionLocked) {
+            return;
+        }
+
         onSelectRangeStart(start);
 
         window.requestAnimationFrame(() => {
@@ -103,7 +109,10 @@ export default function ReviewPagination({
     }
 
     return (
-        <div className="moj-pagination jr-pagination">
+        <div
+            className="moj-pagination jr-pagination"
+            inert={interactionLocked ? true : undefined}
+        >
             <nav
                 className="govuk-pagination moj-pagination__pagination"
                 aria-label="Pagination"

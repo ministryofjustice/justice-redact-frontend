@@ -7,18 +7,21 @@ import {
 
 type EndOfDocumentActionsProps = {
     isApplyingRedactions: boolean;
+    interactionLocked?: boolean;
     error: string | null;
     onApplyRedactions: () => void;
 };
 
 export default function EndOfDocumentActions({
     isApplyingRedactions,
+    interactionLocked = false,
     error,
     onApplyRedactions,
 }: EndOfDocumentActionsProps) {
     // No-changes validation is handled by the Apply hook.
     // Keep the in-flight guard to prevent duplicate requests.
-    const isDisabled = isApplyingRedactions;
+    const isDisabled =
+        isApplyingRedactions || interactionLocked;
 
     const errorRef =
         useRef<HTMLParagraphElement>(null);

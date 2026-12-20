@@ -1,5 +1,6 @@
 import { buildUndersizedDraftGeometry } from "../undersizedDraftGeometry";
 import {
+    useContext,
     useEffect,
     useId,
     useRef,
@@ -27,6 +28,14 @@ import {
 } from "../imageAreaGeometry";
 
 import type { ImagePoint } from "../imageAreaGeometry";
+
+import {
+    ReviewImageAssetsContext,
+} from "../reviewImageAssetsContext";
+
+import {
+    reviewImageAssetKey,
+} from "../reviewImageAssets";
 
 const PDF_TO_CSS_SCALE = 96 / 72;
 const DRAG_THRESHOLD_PX = 4;
@@ -444,12 +453,28 @@ export default function ImageRedactionFrame({
 
     const dimensions = imageDimensions(image);
 
-    const imageSrc = image.imageUrl
-        ? `${process.env.NEXT_PUBLIC_API_BASE_URL ?? ""}${image.imageUrl}`
-        : null;
+    const verifiedImages = useContext(
+        ReviewImageAssetsContext,
+    );
+
+    const imageSrc = verifiedImages
+        ? verifiedImages.sources.get(
+            reviewImageAssetKey(
+                pageNumber,
+                image.imageId,
+            ),
+        ) ?? null
+        : image.imageUrl
+            ? `${process.env.NEXT_PUBLIC_API_BASE_URL ?? ""}${image.imageUrl}`
+            : null;
 
     const [loadedImageSrc, setLoadedImageSrc] = useState<string | null>(
         null,
+    );
+
+    const isImageLoaded = (
+        Boolean(imageSrc) &&
+        loadedImageSrc === imageSrc
     );
 
     const editable = (
@@ -468,8 +493,7 @@ export default function ImageRedactionFrame({
         editable &&
         !isManuallyRedacted &&
         dimensions.valid &&
-        Boolean(imageSrc) &&
-        loadedImageSrc === imageSrc &&
+        isImageLoaded &&
         Boolean(onAddArea)
     );
 
@@ -483,12 +507,14 @@ export default function ImageRedactionFrame({
 
     const canRedactWhole = (
         editable &&
+        isImageLoaded &&
         !isManuallyRedacted &&
         areas.length === 0
     );
 
     const canRemove = (
         editable &&
+        isImageLoaded &&
         (
             isManuallyRedacted ||
             (
@@ -1383,13 +1409,48 @@ export default function ImageRedactionFrame({
                     {imageSrc ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
+                            key={imageSrc}
                             src={imageSrc}
                             alt={image.alt || label}
                             aria-labelledby={labelId}
                             className="jr-review-image"
                             draggable={false}
-                            onLoad={() => setLoadedImageSrc(imageSrc)}
-                            onError={() => setLoadedImageSrc(null)}
+                            onLoad={event => {
+                                if (
+                                    verifiedImages &&
+                                    (
+                                        event.currentTarget.naturalWidth <= 0 ||
+                                        event.currentTarget.naturalHeight <= 0
+                                    )
+                                ) {
+                                    setLoadedImageSrc(null);
+
+                                    verifiedImages.reportFailure(
+                                        pageNumber,
+                                        image.imageId,
+                                        imageSrc,
+                                    );
+
+                                    return;
+                                }
+
+                                setLoadedImageSrc(imageSrc);
+
+                                verifiedImages?.reportRendered(
+                                    pageNumber,
+                                    image.imageId,
+                                    imageSrc,
+                                );
+                            }}
+                            onError={() => {
+                                setLoadedImageSrc(null);
+
+                                verifiedImages?.reportFailure(
+                                    pageNumber,
+                                    image.imageId,
+                                    imageSrc,
+                                );
+                            }}
                         />
                     ) : (
                         <div

@@ -112,7 +112,7 @@ async function mockReview(
                 documentId: DOCUMENT_ID,
                 filename: "test.pdf",
                 status: "ready_for_review",
-                pages: [reviewPage],
+                pages: [],
                 findings: [],
                 subjectDetails: {
                     subjectName: "Test Subject",
@@ -132,6 +132,8 @@ async function mockReview(
         async (route) => {
             await fulfillJson(route, {
                 documentId: DOCUMENT_ID,
+                pageStart: 1,
+                pageEnd: 1,
                 pages: [reviewPage],
             });
         },

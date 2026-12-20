@@ -1,4 +1,10 @@
 import { fetchJson } from "../lib/api";
+
+import {
+    validateReviewResponse,
+    validateReviewPagesResponse,
+    validateReviewSearchResponse,
+} from "./reviewDataIntegrity";
 import type {
     ReviewPageData,
     ReviewResponse,
@@ -37,6 +43,20 @@ const reviewSearchRequests =
     new Map<string, Promise<ReviewPageData[]>>();
 
 const MAX_CACHED_REVIEW_SEARCH_DOCUMENTS = 1;
+
+
+function requireCurrentRequest<T>(
+    requests: Map<string, Promise<T>>,
+    key: string,
+    request: Promise<T>,
+): void {
+    if (requests.get(key) !== request) {
+        throw new DOMException(
+            "Review request was invalidated.",
+            "AbortError",
+        );
+    }
+}
 
 
 function cacheReviewSearchPages(
@@ -158,7 +178,8 @@ export function loadReviewData(
         return existingRequest;
     }
 
-    const request = fetchJson<ReviewResponse>(
+    const request: Promise<ReviewResponse> =
+        fetchJson<ReviewResponse>(
         `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentId}/review`,
         {
             cache: "no-store",
@@ -166,17 +187,31 @@ export function loadReviewData(
         }
     )
         .then((result) => {
-            reviewDataCache.set(
+            requireCurrentRequest(
+                reviewDataRequests,
                 documentId,
-                result
+                request,
             );
 
-            return result;
+            const validated =
+                validateReviewResponse(
+                    result,
+                    documentId,
+                );
+
+            reviewDataCache.set(
+                documentId,
+                validated,
+            );
+
+            return validated;
         })
         .finally(() => {
-            reviewDataRequests.delete(
-                documentId
-            );
+            if (
+                reviewDataRequests.get(documentId) === request
+            ) {
+                reviewDataRequests.delete(documentId);
+            }
         });
 
     reviewDataRequests.set(
@@ -234,26 +269,47 @@ export function loadReviewPages(
         pageEnd: String(pageEnd),
     });
 
-    const request =
-        fetchJson<ReviewPagesResponse>(
-            `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentId}/review/pages?${query.toString()}`,
-            {
-                cache: "no-store",
-                signal: AbortSignal.timeout(REVIEW_READ_TIMEOUT_MS),
-            }
-        )
-            .then((result) => {
-                cachePageBatch(
+    const request: Promise<ReviewPageData[]> =
+        Promise.all([
+            loadReviewData(documentId),
+            fetchJson<ReviewPagesResponse>(
+                `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentId}/review/pages?${query.toString()}`,
+                {
+                    cache: "no-store",
+                    signal: AbortSignal.timeout(
+                        REVIEW_READ_TIMEOUT_MS,
+                    ),
+                },
+            ),
+        ])
+            .then(([review, result]) => {
+                requireCurrentRequest(
+                    reviewPagesRequests,
                     cacheKey,
-                    result.pages
+                    request,
                 );
 
-                return result.pages;
+                const pages =
+                    validateReviewPagesResponse(
+                        result,
+                        review,
+                        pageStart,
+                        pageEnd,
+                    );
+
+                cachePageBatch(
+                    cacheKey,
+                    pages,
+                );
+
+                return pages;
             })
             .finally(() => {
-                reviewPagesRequests.delete(
-                    cacheKey
-                );
+                if (
+                    reviewPagesRequests.get(cacheKey) === request
+                ) {
+                    reviewPagesRequests.delete(cacheKey);
+                }
             });
 
     reviewPagesRequests.set(
@@ -300,26 +356,45 @@ export function loadReviewSearchPages(
         return existingRequest;
     }
 
-    const request =
-        fetchJson<ReviewSearchResponse>(
-            `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentId}/review/search`,
-            {
-                cache: "no-store",
-                signal: AbortSignal.timeout(REVIEW_READ_TIMEOUT_MS),
-            }
-        )
-            .then((result) => {
-                cacheReviewSearchPages(
+    const request: Promise<ReviewPageData[]> =
+        Promise.all([
+            loadReviewData(documentId),
+            fetchJson<ReviewSearchResponse>(
+                `${process.env.NEXT_PUBLIC_API_BASE_URL}/documents/${documentId}/review/search`,
+                {
+                    cache: "no-store",
+                    signal: AbortSignal.timeout(
+                        REVIEW_READ_TIMEOUT_MS,
+                    ),
+                },
+            ),
+        ])
+            .then(([review, result]) => {
+                requireCurrentRequest(
+                    reviewSearchRequests,
                     documentId,
-                    result.pages
+                    request,
                 );
 
-                return result.pages;
+                const pages =
+                    validateReviewSearchResponse(
+                        result,
+                        review,
+                    );
+
+                cacheReviewSearchPages(
+                    documentId,
+                    pages,
+                );
+
+                return pages;
             })
             .finally(() => {
-                reviewSearchRequests.delete(
-                    documentId
-                );
+                if (
+                    reviewSearchRequests.get(documentId) === request
+                ) {
+                    reviewSearchRequests.delete(documentId);
+                }
             });
 
     reviewSearchRequests.set(
