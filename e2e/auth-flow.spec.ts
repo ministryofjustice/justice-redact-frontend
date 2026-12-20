@@ -210,3 +210,91 @@ test("user whose access is disabled before resend goes directly to access denied
         TEST_EMAIL,
     ]);
 });
+
+test("preserves verification state when Check email and Resend email are reloaded", async ({
+    page,
+}) => {
+    const submittedEmails =
+        await mockAuthentication(
+            page,
+            () => "eligible",
+        );
+
+    await submitEmail(page);
+
+    await expect(page).toHaveURL("/check-email");
+
+    await expect(
+        page.getByText(TEST_EMAIL, {
+            exact: true,
+        }),
+    ).toBeVisible();
+
+    await page.reload();
+
+    await expect(
+        page.getByText(TEST_EMAIL, {
+            exact: true,
+        }),
+    ).toBeVisible();
+
+    await page.getByText(
+        "If you have not received an email",
+        { exact: true },
+    ).click();
+
+    await page.getByRole("link", {
+        name: "Resend the confirmation email",
+        exact: true,
+    }).click();
+
+    await expect(page).toHaveURL("/resend-email");
+
+    await expect(
+        page.getByText(TEST_EMAIL, {
+            exact: true,
+        }),
+    ).toBeVisible();
+
+    await page.reload();
+
+    await page.getByRole("button", {
+        name: "Resend confirmation email",
+        exact: true,
+    }).click();
+
+    await expect(page).toHaveURL("/check-email");
+
+    expect(submittedEmails).toEqual([
+        TEST_EMAIL,
+        TEST_EMAIL,
+    ]);
+});
+
+for (const route of [
+    "/check-email",
+    "/resend-email",
+]) {
+    test(`redirects ${route} to the homepage when verification state is absent`, async ({
+        page,
+    }) => {
+        const submittedEmails =
+            await mockAuthentication(
+                page,
+                () => "eligible",
+            );
+
+        await page.goto(route);
+
+        await expect(page).toHaveURL("/");
+
+        await expect(
+            page.getByRole("heading", {
+                name: "Start using Justice Redact",
+                exact: true,
+            }),
+        ).toBeVisible();
+
+        expect(submittedEmails).toEqual([]);
+    });
+}

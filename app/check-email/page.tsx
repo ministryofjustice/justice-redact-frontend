@@ -15,14 +15,18 @@ import {
 export default function CheckEmailPage() {
     const router = useRouter();
 
-    const email = useSyncExternalStore(
+    const email = useSyncExternalStore<
+        string | null | undefined
+    >(
         subscribeToVerificationEmail,
         getVerificationEmail,
-        () => null,
+        // Browser verification storage has not yet been
+        // read during server rendering and hydration.
+        () => undefined,
     );
 
     useEffect(() => {
-        if (!email) {
+        if (email !== undefined && !email) {
             router.replace("/");
         }
     }, [email, router]);
