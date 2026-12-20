@@ -50,7 +50,7 @@ const verifiedSource = "blob:verified-image-1";
 function renderVerifiedImage() {
     const reportRendered = vi.fn();
     const reportFailure = vi.fn();
-    const onToggle = vi.fn();
+    const onAdd = vi.fn();
 
     const result = render(
         <ReviewImageAssetsContext.Provider
@@ -72,8 +72,8 @@ function renderVerifiedImage() {
                 isPreviewMode={false}
                 isRedactMode
                 isManuallyRedacted={false}
-                onToggle={onToggle}
-                onAddArea={vi.fn()}
+                onToggle={vi.fn()}
+                onAddArea={onAdd}
             />
         </ReviewImageAssetsContext.Provider>,
     );
@@ -81,17 +81,21 @@ function renderVerifiedImage() {
     const imageElement =
         result.container.querySelector("img")!;
 
-    const wholeButton = screen.getByRole(
-        "button",
-        { name: "Redact whole image" },
-    ) as HTMLButtonElement;
+    const surface = screen.getByRole("button", {
+        name: /draw a redaction area/i,
+    });
+
+    Object.defineProperty(surface, "getBoundingClientRect", {
+        configurable: true,
+        value: () => new DOMRect(0, 0, 400, 200),
+    });
 
     return {
         imageElement,
-        wholeButton,
+        surface,
         reportRendered,
         reportFailure,
-        onToggle,
+        onAdd,
     };
 }
 
@@ -99,19 +103,24 @@ describe("Verified Review image rendering", () => {
     it("uses only the verified source and waits for the image to load", () => {
         const {
             imageElement,
-            wholeButton,
+            surface,
             reportRendered,
-            onToggle,
+            onAdd,
         } = renderVerifiedImage();
 
         expect(imageElement.getAttribute("src"))
             .toBe(verifiedSource);
 
-        expect(wholeButton.disabled).toBe(true);
+        expect(
+            surface.getAttribute("aria-disabled"),
+        ).toBe("true");
 
-        fireEvent.click(wholeButton);
+        fireEvent.keyDown(surface, { key: "Enter" });
+        fireEvent.keyDown(surface, { key: "ArrowRight" });
+        fireEvent.keyDown(surface, { key: "ArrowDown" });
+        fireEvent.keyDown(surface, { key: "Enter" });
 
-        expect(onToggle).not.toHaveBeenCalled();
+        expect(onAdd).not.toHaveBeenCalled();
 
         Object.defineProperties(imageElement, {
             naturalWidth: {
@@ -132,20 +141,33 @@ describe("Verified Review image rendering", () => {
             verifiedSource,
         );
 
-        expect(wholeButton.disabled).toBe(false);
+        expect(
+            surface.getAttribute("aria-disabled"),
+        ).toBe("false");
 
-        fireEvent.click(wholeButton);
+        fireEvent.keyDown(surface, { key: "Enter" });
+        fireEvent.keyDown(surface, { key: "ArrowRight" });
+        fireEvent.keyDown(surface, { key: "ArrowDown" });
+        fireEvent.keyDown(surface, { key: "Enter" });
 
-        expect(onToggle).toHaveBeenCalledWith(
+        expect(onAdd).toHaveBeenCalledTimes(1);
+
+        expect(onAdd).toHaveBeenCalledWith(
             1,
             "image-1",
+            {
+                x0: 0.5,
+                y0: 0.5,
+                x1: 0.6,
+                y1: 0.7,
+            },
         );
     });
 
     it("reports a browser rendering failure", () => {
         const {
             imageElement,
-            wholeButton,
+            surface,
             reportFailure,
             reportRendered,
         } = renderVerifiedImage();
@@ -160,13 +182,15 @@ describe("Verified Review image rendering", () => {
 
         expect(reportRendered).not.toHaveBeenCalled();
 
-        expect(wholeButton.disabled).toBe(true);
+        expect(
+            surface.getAttribute("aria-disabled"),
+        ).toBe("true");
     });
 
     it("rejects an image load without valid pixel dimensions", () => {
         const {
             imageElement,
-            wholeButton,
+            surface,
             reportFailure,
             reportRendered,
         } = renderVerifiedImage();
@@ -192,6 +216,8 @@ describe("Verified Review image rendering", () => {
 
         expect(reportRendered).not.toHaveBeenCalled();
 
-        expect(wholeButton.disabled).toBe(true);
+        expect(
+            surface.getAttribute("aria-disabled"),
+        ).toBe("true");
     });
 });

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
     MIN_IMAGE_AREA_WIDTH_PX,
     MIN_IMAGE_AREA_HEIGHT_PX,
+    imageAreaTargetSize,
     normalizedImageArea,
 } from "../app/review/imageAreaGeometry";
 
@@ -22,51 +23,149 @@ describe("Minimum image redaction dimensions", () => {
         );
     }
 
-    it("uses the agreed 36x32px minimum dimensions", () => {
-        expect(MIN_IMAGE_AREA_WIDTH_PX).toBe(36);
-        expect(MIN_IMAGE_AREA_HEIGHT_PX).toBe(32);
+    it("uses an 8px minimum on each axis", () => {
+        expect(MIN_IMAGE_AREA_WIDTH_PX).toBe(8);
+        expect(MIN_IMAGE_AREA_HEIGHT_PX).toBe(8);
     });
 
     it.each([
-        [36, 32],
-        [37, 32],
-        [36, 33],
-        [40, 40],
-        [100, 32],
-        [36, 100],
+        [8, 8],
+        [8, 24],
+        [24, 8],
+        [8, 60],
+        [10, 10],
+        [20, 20],
         [400, 200],
+    ])("accepts %s by %s", (width, height) => {
+        expect(createArea(width, height)).not.toBeNull();
+    });
+
+    it.each([
+        [7, 8],
+        [8, 7],
+        [7.99, 60],
+        [60, 7.99],
+        [0, 100],
+        [100, 0],
+    ])("rejects %s by %s", (width, height) => {
+        expect(createArea(width, height)).toBeNull();
+    });
+
+    it("clips both corners before measuring the area", () => {
+        const outside = {
+            x: -20 / 400,
+            y: -20 / 200,
+        };
+
+        const end = {
+            x: 420 / 400,
+            y: 220 / 200,
+        };
+
+        const full = {
+            x0: 0,
+            y0: 0,
+            x1: 1,
+            y1: 1,
+        };
+
+        expect(
+            normalizedImageArea(outside, end, 400, 200),
+        ).toEqual(full);
+
+        expect(
+            normalizedImageArea(end, outside, 400, 200),
+        ).toEqual(full);
+
+        expect(
+            normalizedImageArea(
+                outside,
+                { x: 7 / 400, y: 1 },
+                400,
+                200,
+            ),
+        ).toBeNull();
+
+        expect(
+            normalizedImageArea(
+                outside,
+                { x: -0.01, y: 1 },
+                400,
+                200,
+            ),
+        ).toBeNull();
+
+        expect(
+            normalizedImageArea(
+                outside,
+                { x: 0.02, y: 0.04 },
+                400,
+                200,
+            ),
+        ).toEqual({
+            x0: 0,
+            y0: 0,
+            x1: 0.02,
+            y1: 0.04,
+        });
+    });
+
+    it.each([
+        [8, 8, 24, 24],
+        [8, 24, 24, 24],
+        [8, 60, 24, 60],
+        [60, 8, 60, 24],
+        [20, 20, 24, 24],
+        [23, 8, 25, 24],
+        [8, 23, 24, 25],
+        [8, 24.5, 24, 24.5],
     ])(
-        "accepts a rectangle measuring %spx by %spx",
-        (width, height) => {
-            expect(createArea(width, height)).not.toBeNull();
+        "expands only short axes of %s by %s",
+        (w, h, width, height) => {
+            const rect = Object.freeze(
+                createArea(w, h)!,
+            );
+
+            expect(
+                imageAreaTargetSize(rect, 400, 200),
+            ).toEqual({ width, height });
         },
     );
 
-    it.each([
-        [35, 32],
-        [36, 31],
-        [35, 31],
-        [24, 24],
-        [8, 8],
-        [100, 20],
-        [20, 100],
-        [0, 100],
-        [100, 0],
-        [35.99, 32],
-        [36, 31.99],
-    ])(
-        "rejects a rectangle measuring %spx by %spx",
-        (width, height) => {
-            expect(createArea(width, height)).toBeNull();
-        },
-    );
+    it("recalculates the hit area without resizing the decision", () => {
+        const rect = Object.freeze({
+            x0: 0.8,
+            y0: 0.5,
+            x1: 0.86,
+            y1: 0.62,
+        });
+
+        expect(
+            imageAreaTargetSize(rect, 400, 200),
+        ).toBeNull();
+
+        expect(
+            imageAreaTargetSize(rect, 800, 400),
+        ).toBeNull();
+
+        expect(
+            imageAreaTargetSize(rect, 200, 100),
+        ).toEqual({
+            width: 24,
+            height: 24,
+        });
+
+        expect(
+            imageAreaTargetSize(rect, 0, 100),
+        ).toBeNull();
+    });
 
     it("accepts the exact minimum away from the image origin", () => {
         const result = normalizedImageArea(
             { x: 0.25, y: 0.25 },
             {
-                x: 0.25 + 36 / renderedWidth,
-                y: 0.25 + 32 / renderedHeight,
+                x: 0.25 + 8 / renderedWidth,
+                y: 0.25 + 8 / renderedHeight,
             },
             renderedWidth,
             renderedHeight,
@@ -79,8 +178,8 @@ describe("Minimum image redaction dimensions", () => {
         const result = normalizedImageArea(
             { x: 0.5, y: 0.5 },
             {
-                x: 0.5 - 36 / renderedWidth,
-                y: 0.5 - 32 / renderedHeight,
+                x: 0.5 - 8 / renderedWidth,
+                y: 0.5 - 8 / renderedHeight,
             },
             renderedWidth,
             renderedHeight,
@@ -117,7 +216,7 @@ describe("Minimum image redaction dimensions", () => {
 
     it("validates minimum dimensions against rendered CSS pixels", () => {
         const start = { x: 0, y: 0 };
-        const end = { x: 0.1, y: 0.16 };
+        const end = { x: 0.02, y: 0.04 };
 
         expect(
             normalizedImageArea(start, end, 400, 200),

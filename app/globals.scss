@@ -1305,19 +1305,30 @@ main {
 /* Partial image redaction editor */
 
 /* Main container.
-   Fills the available content area independently of image width. */
+   Size the panel to the image, including padding and borders. */
 .jr-review-image-panel {
   position: relative;
   isolation: isolate;
 
-  width: 100%;
-  max-width: 940px;
-  min-width: min(300px, 100%);
+  --jr-image-padding: 20px;
+  --jr-image-inset: calc(var(--jr-image-padding) + 1px);
 
+  width: min(
+    940px,
+    calc(var(--jr-image-width) + 2 * var(--jr-image-inset))
+  );
+
+  min-width: min(
+    940px,
+    calc(var(--jr-image-min-width) + 2 * var(--jr-image-inset))
+  );
+
+  max-width: 100%;
   margin: 0 0 govuk.govuk-spacing(6);
-  padding: 0;
-  border: 0;
+  padding: var(--jr-image-padding);
+  border: 1px solid govuk.govuk-functional-colour("border");
   box-sizing: border-box;
+  overflow-wrap: anywhere;
 
   --jr-image-orange: #f47738;
   --jr-image-orange-shade: #7a3c1c;
@@ -1326,20 +1337,15 @@ main {
   --jr-image-focus: #ffdd00;
 }
 
-/* Image and label container.
-   Its width follows the image, not the controls or guidance. */
-.jr-review-image-and-label {
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  border: 1px solid govuk.govuk-functional-colour("border");
+/* The frame determines the image dimensions.
+   Existing areas and drafts share its exact containing block. */
+.jr-review-image-stage {
+  position: relative;
+  margin-bottom: var(--jr-image-padding);
 }
 
-/* Label below the image. */
 .jr-review-image-panel .jr-review-image-title {
   margin: 0;
-  padding: govuk.govuk-spacing(2);
-  overflow-wrap: anywhere;
 }
 
 /* Drawing surface.
@@ -1363,6 +1369,16 @@ main {
   cursor: crosshair;
   touch-action: none;
   user-select: none;
+}
+
+/* Extend pointer interaction through the surrounding padding.
+   Keep the measured frame identical to the displayed image. */
+.jr-review-image-frame[data-can-draw="true"]::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--jr-image-padding));
+  cursor: crosshair;
+  touch-action: none;
 }
 
 .jr-review-image-frame:focus {
@@ -1401,16 +1417,12 @@ main {
   color: #505a5f;
 }
 
-/* Both overlays use the main panel as their containing block.
-   The 1px offset accounts for the image-and-label border.
-
-   Their shared aspect ratio and width keep them aligned
-   with the drawing surface, excluding the label. */
+/* Share the exact image geometry without independent
+   width calculations or border offsets. */
 .jr-review-image-panel .jr-review-image-area-overlay,
 .jr-review-image-panel .jr-image-area-draft-overlay {
   position: absolute;
-  top: 1px;
-  left: 1px;
+  inset: 0;
 
   min-width: 0;
   box-sizing: border-box;
@@ -1426,7 +1438,7 @@ main {
   z-index: 2;
 }
 
-/* Default, deselected. */
+/* Default image redaction. */
 .jr-image-area {
   position: absolute;
   display: block;
@@ -1448,7 +1460,22 @@ main {
   pointer-events: none;
 }
 
+/* The invisible interaction target belongs to its
+   redaction button's stacking context. */
+.jr-image-area__target {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: inherit;
+}
+
 .jr-image-area--interactive:not(:disabled) {
+  /* Areas are rendered in ascending creation order.
+     Each button and its invisible target share a stacking
+     context so the newest area wins throughout any overlap. */
+  z-index: 0;
+  overflow: visible;
   pointer-events: auto;
   cursor: pointer;
   touch-action: none;
@@ -1460,93 +1487,106 @@ main {
   pointer-events: none;
 }
 
-/* Default, selected. */
-.jr-image-area--interactive[aria-pressed="true"] {
+/* Keep the visible stroke inside the saved rectangle,
+   including when responsive resizing makes it very small. */
+.jr-image-area--interactive {
+  border: 0;
+  box-shadow: inset 0 0 0 2px var(--jr-image-orange);
+}
+
+/* Hover and open removal action. */
+.jr-image-area--interactive:not(:disabled):is(
+  :hover,
+  [aria-expanded="true"]
+) {
   background: rgba(244, 119, 56, 0.5);
-  border: 4px solid var(--jr-image-black);
+  box-shadow: inset 0 0 0 4px var(--jr-image-orange-shade);
 }
 
-/* Hover, deselected. */
-@media (hover: hover) {
-  .jr-image-area--interactive:not(:disabled):hover {
-    background: rgba(244, 119, 56, 0.5);
-    border: 4px solid var(--jr-image-orange-shade);
-  }
-
-  /* Hover, selected. */
-  .jr-image-area--interactive[aria-pressed="true"]:not(:disabled):hover {
-    background: rgba(244, 119, 56, 0.75);
-    border: 4px solid var(--jr-image-black);
-  }
-}
-
-/* Focus/pressed, selected or deselected.
-   Inner yellow, middle black, outer yellow. */
-.jr-image-area--interactive[aria-pressed]:not(:disabled):focus-visible,
-.jr-image-area--interactive[aria-pressed][data-restored-focus="true"]:not(:disabled):focus,
-.jr-image-area--interactive[aria-pressed]:not(:disabled):active {
-  z-index: 2;
+/* Keyboard focus and pointer press.
+   Preserve creation-order stacking throughout interaction. */
+.jr-image-area--interactive[aria-expanded="false"]:not(:disabled):is(
+  :focus-visible,
+  [data-restored-focus="true"]:focus,
+  :active
+) {
   background: rgba(0, 0, 0, 0.5);
-  border: 2px solid var(--jr-image-focus);
-  box-shadow: 0 0 0 2px var(--jr-image-black);
-  outline: 2px solid var(--jr-image-focus);
-  outline-offset: 2px;
+  box-shadow:
+    inset 0 0 0 2px var(--jr-image-focus),
+    0 0 0 4px var(--jr-image-black);
+  outline: 3px solid var(--jr-image-focus);
+  outline-offset: 4px;
 }
 
-/* Selected-state checkmark. */
-.jr-image-area-checkmark {
-  position: absolute;
-  display: block;
+/* Individual image redaction removal action. */
+.jr-image-remove-action {
+  position: fixed;
+  inset: auto;
+  top: var(--jr-remove-menu-y);
+  left: var(--jr-remove-menu-x);
+  z-index: 1;
+  pointer-events: auto;
+  cursor: pointer;
 
-  // The reference selected-state border is 4px.
-  // Focus and pressed states compensate for their thinner
-  // 2px border without moving the checkmark.
-  --jr-checkmark-border-offset: 0px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 16px);
 
-  right: calc(var(--jr-checkmark-border-offset) + clamp(0px,
-        calc((100% - 26px - 2 * var(--jr-checkmark-border-offset)) / 2),
-        2px));
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: normal;
 
-  bottom: calc(var(--jr-checkmark-border-offset) + clamp(0px,
-        calc((100% - 21px - 2 * var(--jr-checkmark-border-offset)) / 2),
-        2px));
+  margin: 0;
+  padding: govuk.govuk-spacing(2);
 
-  width: 26px;
-  height: 21px;
+  font-family: "GDS Transport", arial, sans-serif;
+  font-size: 19px;
+  font-weight: 400;
+  line-height: 1.3157894737;
+  text-align: left;
+  text-decoration: underline;
 
-  max-width: max(0px,
-      calc(100% - 2 * var(--jr-checkmark-border-offset)));
+  color: var(--jr-image-black);
+  background: govuk.govuk-colour("black", $variant: "tint-95");
 
-  max-height: max(0px,
-      calc(100% - 2 * var(--jr-checkmark-border-offset)));
+  border: 1px solid color-mix(
+    in srgb,
+    var(--jr-image-black) 50%,
+    white
+  );
 
-  pointer-events: none;
+  outline: 2px solid var(--jr-image-white);
+  outline-offset: 0;
+
+  &:hover,
+  &:focus-visible,
+  &:active {
+    border-color: transparent;
+  }
+
+  &:hover,
+  &:active {
+    background: color-mix(
+      in srgb,
+      var(--jr-image-black) 75%,
+      white
+    );
+    color: var(--jr-image-white);
+  }
+
+  &:focus-visible:not(:active) {
+    background: var(--jr-image-focus);
+    color: var(--jr-image-black);
+    outline: 3px solid var(--jr-image-black);
+  }
+
+  &:active {
+    outline: 3px solid var(--jr-image-focus);
+  }
 }
 
-.jr-image-area--interactive:not(:disabled):focus-visible .jr-image-area-checkmark,
-.jr-image-area--interactive[data-restored-focus="true"]:not(:disabled):focus .jr-image-area-checkmark,
-.jr-image-area--interactive:not(:disabled):active .jr-image-area-checkmark {
-  --jr-checkmark-border-offset: 2px;
-}
-
-.jr-image-area-checkmark__path {
-  fill: var(--jr-image-black);
-  stroke: var(--jr-image-white);
-  stroke-width: 4px;
-}
-
-.jr-image-area--interactive:focus-visible .jr-image-area-checkmark__path,
-.jr-image-area--interactive[data-restored-focus="true"]:not(:disabled):focus .jr-image-area-checkmark__path,
-.jr-image-area--interactive:active .jr-image-area-checkmark__path {
-  stroke: var(--jr-image-focus);
-}
-
-/* Whole-image redaction is a non-interactive overlay. */
-.jr-image-area--whole {
-  pointer-events: none;
-}
-
-/* Preview/applied state. Selection and hover do not apply. */
+/* Preview and applied image redactions. */
 .jr-image-area--preview {
   background: var(--jr-image-black);
   border: 0;
@@ -1611,8 +1651,7 @@ main {
   pointer-events: none;
 }
 
-/* Controls and guidance container.
-   Independent of the image-and-label width. */
+/* Controls and guidance share the image width. */
 .jr-image-controls {
   position: static;
   display: flex;
@@ -1623,57 +1662,6 @@ main {
 
   margin-top: govuk.govuk-spacing(3);
   gap: govuk.govuk-spacing(3);
-}
-
-/* Actions precede guidance in both DOM focus order
-   and visual layout. */
-.jr-image-action-slot {
-  position: static;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-}
-
-.jr-image-area-guidance-slot {
-  min-width: 0;
-}
-
-/* GOV.UK button group.
-   Wrap naturally when rendered inside narrower table cells.
-
-   Preserve the native button appearance while controlling
-   spacing and the designer's specified mobile breakpoint. */
-.jr-image-action-slot .jr-image-button-group {
-  position: static;
-  grid-area: 1 / 1;
-
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
-  align-self: start;
-
-  column-gap: govuk.govuk-spacing(3);
-  row-gap: govuk.govuk-spacing(2);
-
-  min-width: 0;
-  margin: 0;
-}
-
-.jr-image-button-group .jr-image-whole-button,
-.jr-image-button-group .jr-image-remove-button {
-  flex: 0 0 auto;
-  width: auto;
-  max-width: 100%;
-  min-height: 40px;
-  margin: 0;
-}
-
-.jr-image-button-group .jr-image-whole-button:disabled,
-.jr-image-button-group .jr-image-remove-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* Guidance fills the controls container. */
@@ -1689,12 +1677,8 @@ main {
   margin-bottom: govuk.govuk-spacing(2);
 }
 
-/* Select mode.
-   Both the inset and button group occupy the same grid cell.
-   Visibility changes do not change the reserved layout height. */
+/* Reserve the wrapped Select inset height across modes. */
 .govuk-inset-text.jr-image-select-inset {
-  grid-area: 1 / 1;
-
   display: flex;
   align-items: center;
   align-self: stretch;
@@ -1721,31 +1705,14 @@ main {
 
 /* Preview.
    Preserve the entire layout, including expanded guidance. */
-.jr-review-image-panel--preview .jr-review-image-and-label {
+.jr-review-image-panel--preview {
   border-color: transparent;
 }
 
-.jr-review-image-panel--preview .jr-review-image-title,
-.jr-review-image-panel--preview .jr-image-whole-button,
-.jr-review-image-panel--preview .jr-image-remove-button,
 .jr-review-image-panel--preview .jr-image-area-guidance-slot,
 .jr-review-image-panel--preview .jr-image-select-inset {
   visibility: hidden;
   pointer-events: none;
-}
-
-/* Mobile button variants.
-   Below 600px the buttons stack and fill the controls width. */
-@media (width < 600px) {
-  .jr-image-action-slot .jr-image-button-group {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .jr-image-button-group .jr-image-whole-button,
-  .jr-image-button-group .jr-image-remove-button {
-    width: 100%;
-  }
 }
 
 /* Standalone image overflow.
@@ -1763,14 +1730,14 @@ main {
   box-sizing: border-box;
 }
 
-/* Table cells containing image editors.
-   Preserve the designer's 300px minimum container width. */
+/* Allow the image panel to establish its own minimum width.
+   Expanded guidance must not resize the table column. */
 .jr-review-table-images {
   vertical-align: top;
 }
 
-.jr-review-table-images>.jr-review-image-panel {
-  min-width: 300px;
+.jr-review-table-images > .jr-review-image-panel .jr-image-controls {
+  contain: inline-size;
 }
 
 .jr-review-table-images>.jr-review-image-panel .jr-image-area-guidance>.govuk-details__text {
@@ -1789,13 +1756,12 @@ main {
   box-sizing: border-box;
 }
 
-/* Keep redaction boundaries and selection indicators
+/* Keep redaction boundaries and keyboard crosshairs
    distinguishable under operating-system forced colours. */
 @media (forced-colors: active) {
 
   .jr-image-area,
-  .jr-image-area-crosshair,
-  .jr-image-area-checkmark {
+  .jr-image-area-crosshair {
     forced-color-adjust: none;
   }
 

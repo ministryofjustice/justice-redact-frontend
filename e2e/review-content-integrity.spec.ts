@@ -418,8 +418,7 @@ async function expectImageReady(page: Page) {
 
     await expect(
         page.getByRole("button", {
-            name: "Redact whole image",
-            exact: true,
+            name: /draw a redaction area/i,
         }).first(),
     ).toBeEnabled();
 }
@@ -484,21 +483,102 @@ test("blocks Review interactions until verified images render", async ({
     // not make a second HTTP preview request.
     expect(state.imageRequests).toEqual(["image-1"]);
 
-    await page.getByRole("button", {
-        name: "Redact whole image",
-        exact: true,
-    }).click();
+    const frame = page.getByRole("button", {
+        name: /draw a redaction area/i,
+    }).first();
+
+    await frame.scrollIntoViewIfNeeded();
+
+    const box = await frame.boundingBox();
+
+    if (!box) {
+        throw new Error("Image frame unavailable");
+    }
+
+    // Draw from padding to padding across the entire image.
+    await page.mouse.move(box.x - 10, box.y - 10);
+    await page.mouse.down();
+
+    await page.mouse.move(
+        box.x + box.width + 10,
+        box.y + box.height + 10,
+        { steps: 5 },
+    );
+
+    await page.mouse.up();
+
+    const expectedArea = expect.objectContaining({
+        kind: "image_area",
+        pageNumber: 1,
+        imageId: "image-1",
+        areaId: expect.any(String),
+        areaNumber: 1,
+        rect: {
+            x0: 0,
+            y0: 0,
+            x1: 1,
+            y1: 1,
+        },
+        action: "redact",
+    });
 
     await expect.poll(
         () => state.decisions,
-    ).toContainEqual(
-        expect.objectContaining({
-            kind: "image",
-            pageNumber: 1,
-            imageId: "image-1",
-            action: "redact",
-        }),
+    ).toContainEqual(expectedArea);
+
+    const area = page.getByRole("button", {
+        name: "Redaction area 1",
+        exact: true,
+    });
+
+    const remove = page.getByRole("button", {
+        name: "Remove redaction",
+        exact: true,
+    });
+
+    await expect(area).toBeVisible();
+    await expect(remove).toHaveCount(0);
+
+    // Keyboard activation opens and focuses the action.
+    await area.focus();
+    await area.press("Enter");
+
+    await expect(remove).toBeVisible();
+    await expect(remove).toBeFocused();
+
+    await expect(area).toHaveAttribute(
+        "aria-expanded",
+        "true",
     );
+
+    // Escape preserves the saved decision and restores focus.
+    await remove.press("Escape");
+
+    await expect(remove).toHaveCount(0);
+    await expect(area).toBeFocused();
+
+    expect(state.decisions).toContainEqual(expectedArea);
+
+    // Pointer activation must require a separate removal click.
+    await area.click();
+
+    await expect(remove).toBeVisible();
+    await expect(area).toBeVisible();
+
+    expect(state.decisions).toContainEqual(expectedArea);
+
+    await remove.click();
+
+    await expect(area).toHaveCount(0);
+    await expect(remove).toHaveCount(0);
+
+    await expect.poll(
+        () => state.decisions,
+    ).not.toContainEqual(expectedArea);
+
+    await expect(frame).toBeEnabled();
+
+    expect(state.imageRequests).toEqual(["image-1"]);
 });
 
 test("rejects missing pages in a successful page response", async ({

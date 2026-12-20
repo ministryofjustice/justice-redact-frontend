@@ -819,49 +819,31 @@ function ReviewDocument({
     );
   }
 
-  function toggleImageRedaction(pageNumber: number, imageId: string) {
+  function removeLegacyImageRedaction(
+    pageNumber: number,
+    imageId: string,
+  ) {
     if (
       !canInteract() ||
       !documentId ||
       !isRedactMode ||
       pageStatuses[pageNumber]
-    ) return;
+    ) {
+      return;
+    }
 
-    setManualSelections((prev) => {
-      const existing = prev.find(
-        (selection) =>
+    // Whole-image decisions from older saved reviews remain
+    // removable. New image redactions use image_area decisions.
+    setManualSelections(previous =>
+      previous.filter(selection =>
+        !(
           selection.kind === "image" &&
-          selection.pageNumber === pageNumber &&
-          selection.imageId === imageId
-      );
-
-      if (existing) {
-        return prev.filter((selection) => selection.id !== existing.id);
-      }
-
-      const hasPartialAreas = prev.some(
-        selection =>
           selection.documentId === documentId &&
-          selection.kind === "image_area" &&
           selection.pageNumber === pageNumber &&
           selection.imageId === imageId
-      );
-
-      if (hasPartialAreas) {
-        return prev;
-      }
-
-      return [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          documentId,
-          kind: "image",
-          pageNumber,
-          imageId,
-        },
-      ];
-    });
+        )
+      )
+    );
   }
 
   function removeRedactionsForPage(pageNumber: number) {
@@ -1342,8 +1324,8 @@ function ReviewDocument({
                             documentManualSelections={manualSelectionsForCurrentDocument()}
                             isPreviewMode={isPreviewMode}
                             isReadOnly
-                            isRedactMode={isRedactMode}
-                            onToggleImageRedaction={toggleImageRedaction}
+                            isRedactMode={isRedactMode && !isReviewInteractionLocked}
+                            onToggleImageRedaction={removeLegacyImageRedaction}
                             onAddImageArea={addImageArea}
                             onRemoveImageArea={removeImageArea}
                           />
@@ -1356,8 +1338,8 @@ function ReviewDocument({
                         manualSelections={manualSelectionsForPage}
                         documentManualSelections={manualSelectionsForCurrentDocument()}
                         isPreviewMode={isPreviewMode}
-                        isRedactMode={isRedactMode}
-                        onToggleImageRedaction={toggleImageRedaction}
+                        isRedactMode={isRedactMode && !isReviewInteractionLocked}
+                        onToggleImageRedaction={removeLegacyImageRedaction}
                         onAddImageArea={addImageArea}
                         onRemoveImageArea={removeImageArea}
                       />

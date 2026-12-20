@@ -191,15 +191,9 @@ function Harness({
     );
 }
 
-function wholeButton() {
-    return screen.getByRole("button", {
-        name: "Redact whole image",
-    }) as HTMLButtonElement;
-}
-
 function removeButton() {
     return screen.getByRole("button", {
-        name: "Remove redactions",
+        name: "Remove redaction",
     }) as HTMLButtonElement;
 }
 
@@ -243,8 +237,6 @@ describe("Design-aligned image-area editor", () => {
 
         // Whole-image redaction requires a successfully
         // loaded image preview.
-        expect(wholeButton().disabled).toBe(true);
-        expect(removeButton().disabled).toBe(true);
 
         fireEvent.load(
             document.querySelector<HTMLImageElement>(
@@ -252,8 +244,6 @@ describe("Design-aligned image-area editor", () => {
             )!,
         );
 
-        expect(wholeButton().disabled).toBe(false);
-        expect(removeButton().disabled).toBe(true);
 
         expect(
             screen.getByText("How to redact areas of the image"),
@@ -303,12 +293,10 @@ describe("Design-aligned image-area editor", () => {
             },
         );
 
-        expect(areaButton(1).getAttribute("aria-pressed")).toBe(
+        expect(areaButton(1).getAttribute("aria-expanded")).toBe(
             "false",
         );
 
-        expect(wholeButton().disabled).toBe(true);
-        expect(removeButton().disabled).toBe(true);
         expect(screen.getByRole("status").textContent).toBe(
             "Redaction area 1 created.",
         );
@@ -348,7 +336,7 @@ describe("Design-aligned image-area editor", () => {
             pointerId: 1,
             pointerType: "mouse",
             clientX: 140,
-            clientY: 60,
+            clientY: 46,
         });
 
         const draft = container.querySelector(
@@ -393,13 +381,13 @@ describe("Design-aligned image-area editor", () => {
         expect(
             corners?.getAttribute("d"),
         ).toContain(
-            "M 40 45 V 40 H 45",
+            "M 40 43 V 40 H 45",
         );
 
         expect(
             corners?.getAttribute("d"),
         ).toContain(
-            "M 135 40 H 140 V 45",
+            "M 135 40 H 140 V 43",
         );
 
         expect(
@@ -414,7 +402,7 @@ describe("Design-aligned image-area editor", () => {
 
         expect(
             Number(inner?.getAttribute("height")),
-        ).toBeCloseTo(20);
+        ).toBeCloseTo(6);
 
         expect(onAdd).not.toHaveBeenCalled();
     });
@@ -430,7 +418,7 @@ describe("Design-aligned image-area editor", () => {
                 pointerId: 1,
                 pointerType: "mouse",
                 clientX: x,
-                clientY: 60,
+                clientY: 46,
             });
 
             const path = container.querySelector(
@@ -467,15 +455,15 @@ describe("Design-aligned image-area editor", () => {
         // to their original image coordinates.
         expect(initialHorizontal).toEqual([
             "M 49 40 H 60",
-            "M 49 60 H 60",
+            "M 49 46 H 60",
             "M 64 40 H 76",
-            "M 64 60 H 76",
+            "M 64 46 H 76",
             "M 80 40 H 92",
-            "M 80 60 H 92",
+            "M 80 46 H 92",
             "M 96 40 H 108",
-            "M 96 60 H 108",
+            "M 96 46 H 108",
             "M 112 40 H 124",
-            "M 112 60 H 124",
+            "M 112 46 H 124",
         ]);
 
         // Expansion progressively reveals another
@@ -483,21 +471,12 @@ describe("Design-aligned image-area editor", () => {
         expect(expandedHorizontal).toEqual([
             ...initialHorizontal,
             "M 128 40 H 140",
-            "M 128 60 H 140",
+            "M 128 46 H 140",
         ]);
 
-        // The left edge remains stationary.
-        // The right edge moves horizontally, but its
-        // vertical dash positions remain unchanged.
-        expect(initialVertical).toEqual([
-            "M 40 49 V 51",
-            "M 136 49 V 51",
-        ]);
-
-        expect(expandedVertical).toEqual([
-            "M 40 49 V 51",
-            "M 152 49 V 51",
-        ]);
+        // Six pixels leave no space between the vertical corners.
+        expect(initialVertical).toEqual([]);
+        expect(expandedVertical).toEqual([]);
 
         expect(expanded.length).toBeGreaterThan(
             initial.length,
@@ -616,7 +595,7 @@ describe("Design-aligned image-area editor", () => {
                 pointerId: 1,
                 pointerType: "mouse",
                 clientX: 140,
-                clientY: 50,
+                clientY: 43,
             });
 
             const getDraft = () => container.querySelector(
@@ -652,7 +631,7 @@ describe("Design-aligned image-area editor", () => {
             });
 
             // The rectangle is still undersized because
-            // its height has increased from 10px to 20px.
+            // its height has increased from 3px to 6px.
             expect(getDraft()).not.toBeNull();
 
             expect(getDraft()?.getAttribute("viewBox")).toBe(
@@ -669,7 +648,7 @@ describe("Design-aligned image-area editor", () => {
 
             expect(
                 Number(inner?.getAttribute("height")),
-            ).toBeCloseTo(20);
+            ).toBeCloseTo(6);
 
             const corners = getDraft()?.querySelector(
                 ".jr-image-area-draft__corners",
@@ -678,7 +657,7 @@ describe("Design-aligned image-area editor", () => {
             // The corner remains 5 CSS pixels long,
             // rather than doubling with the image.
             expect(corners).toContain(
-                "M 80 85 V 80 H 85",
+                "M 80 83 V 80 H 85",
             );
 
             unmount();
@@ -708,7 +687,7 @@ describe("Design-aligned image-area editor", () => {
             pointerId: 1,
             pointerType: "mouse",
             clientX: 140,
-            clientY: 60,
+            clientY: 46,
         });
 
         const draft = container.querySelector(
@@ -737,7 +716,7 @@ describe("Design-aligned image-area editor", () => {
             clipGeometry?.getAttribute("d"),
         ).toBe(
             "M -8 -8 H 408 V 208 H -8 Z " +
-            "M 40 40 H 140 V 60 H 40 Z",
+            "M 40 40 H 140 V 46 H 40 Z",
         );
 
         const outer = draft?.querySelector(
@@ -793,7 +772,7 @@ describe("Design-aligned image-area editor", () => {
             pointerId: 1,
             pointerType: "mouse",
             clientX: 140,
-            clientY: 60,
+            clientY: 46,
         });
 
         const initialClip = container.querySelector(
@@ -808,7 +787,7 @@ describe("Design-aligned image-area editor", () => {
             pointerId: 1,
             pointerType: "mouse",
             clientX: 400,
-            clientY: 60,
+            clientY: 46,
         });
 
         const expandedClip = container.querySelector(
@@ -823,7 +802,7 @@ describe("Design-aligned image-area editor", () => {
                 ?.getAttribute("d"),
         ).toBe(
             "M -8 -8 H 408 V 208 H -8 Z " +
-            "M 40 40 H 400 V 60 H 40 Z",
+            "M 40 40 H 400 V 46 H 40 Z",
         );
 
         // The exterior region still extends beyond
@@ -912,7 +891,7 @@ describe("Design-aligned image-area editor", () => {
                 pointerId: 1,
                 isPrimary: true,
                 clientX: 140,
-                clientY: 60,
+                clientY: 46,
             });
         }
 
@@ -935,7 +914,7 @@ describe("Design-aligned image-area editor", () => {
                 pointerId: 1,
                 pointerType: "mouse",
                 clientX: 140,
-                clientY: 60,
+                clientY: 46,
             });
 
             const restoredFirstClip =
@@ -974,7 +953,7 @@ describe("Design-aligned image-area editor", () => {
         fireEvent.pointerMove(surface, {
             ...start,
             clientX: bounds.left + 60,
-            clientY: bounds.top + 60,
+            clientY: bounds.top + 47,
         });
 
         expect(
@@ -1015,7 +994,7 @@ describe("Design-aligned image-area editor", () => {
         fireEvent.pointerMove(surface, {
             ...start,
             clientX: bounds.left + 60,
-            clientY: bounds.top + 60,
+            clientY: bounds.top + 47,
         });
 
         expect(
@@ -1068,7 +1047,7 @@ describe("Design-aligned image-area editor", () => {
         }
 
         clickAt(40, 40);
-        clickAt(60, 60);
+        clickAt(47, 48);
 
         expect(onAdd).not.toHaveBeenCalled();
 
@@ -1121,7 +1100,7 @@ describe("Design-aligned image-area editor", () => {
         const end = {
             ...start,
             clientX: bounds.left + 60,
-            clientY: bounds.top + 60,
+            clientY: bounds.top + 47,
         };
 
         fireEvent.pointerDown(surface, start);
@@ -1229,7 +1208,7 @@ describe("Design-aligned image-area editor", () => {
         expect(onAdd).not.toHaveBeenCalled();
 
         expect(screen.getByRole("status").textContent).toBe(
-            "Choose an area at least 36 pixels wide and 32 pixels high.",
+            "Choose an area at least 8 pixels wide and 8 pixels high.",
         );
     });
 
@@ -1637,41 +1616,21 @@ describe("Design-aligned image-area editor", () => {
 
         fireEvent.keyDown(surface, { key: "Enter" });
 
-        // A 10px by 10px area is below the minimum size.
         fireEvent.keyDown(surface, {
             key: "ArrowRight",
             shiftKey: true,
         });
 
+        fireEvent.keyDown(surface, { key: "Enter" });
+
+        expect(onAdd).not.toHaveBeenCalled();
+        expectCrosshairVariant(container, true);
+
+        // Preserve the first corner and complete a 10x10px area.
         fireEvent.keyDown(surface, {
             key: "ArrowDown",
             shiftKey: true,
         });
-
-        expectCrosshairVariant(container, true);
-
-        fireEvent.keyDown(surface, { key: "Enter" });
-
-        expect(onAdd).not.toHaveBeenCalled();
-
-        // Keyboard drawing remains active for a retry.
-        expectCrosshairVariant(container, true);
-
-        // Three additional 10px movements on each axis
-        // increase the area from 10x10px to 40x40px.
-        for (let index = 0; index < 3; index++) {
-            fireEvent.keyDown(surface, {
-                key: "ArrowRight",
-                shiftKey: true,
-            });
-
-            fireEvent.keyDown(surface, {
-                key: "ArrowDown",
-                shiftKey: true,
-            });
-
-            expectCrosshairVariant(container, true);
-        }
 
         fireEvent.keyDown(surface, { key: "Enter" });
 
@@ -1821,43 +1780,7 @@ describe("Design-aligned image-area editor", () => {
         ).toBeNull();
     });
 
-    it("selects and deselects an actual area directly on the image", () => {
-        const { container } = render(
-            <Harness initialAreas={[firstArea]} />,
-        );
-
-        prepareSurface(container);
-
-        pointerClick(areaButton(1), 80, 60);
-
-        expect(areaButton(1).getAttribute("aria-pressed")).toBe(
-            "true",
-        );
-
-        expect(
-            areaButton(1).querySelector(".jr-image-area-checkmark"),
-        ).not.toBeNull();
-
-        expect(removeButton().disabled).toBe(false);
-
-        expect(screen.getByRole("status").textContent).toBe(
-            "Redaction area 1 selected.",
-        );
-
-        pointerClick(areaButton(1), 80, 60);
-
-        expect(areaButton(1).getAttribute("aria-pressed")).toBe(
-            "false",
-        );
-
-        expect(removeButton().disabled).toBe(true);
-
-        expect(screen.getByRole("status").textContent).toBe(
-            "Redaction area 1 deselected.",
-        );
-    });
-
-    it("supports multiple selected areas and bulk removal", () => {
+    it("transfers existing area focus to the area activated by pointer", () => {
         const onRemove = vi.fn();
 
         const { container } = render(
@@ -1869,61 +1792,189 @@ describe("Design-aligned image-area editor", () => {
 
         prepareSurface(container);
 
-        fireEvent.click(areaButton(1));
-        fireEvent.click(areaButton(2));
+        const first = areaButton(1);
+        const second = areaButton(2);
 
-        expect(areaButton(1).getAttribute("aria-pressed")).toBe(
-            "true",
-        );
-        expect(areaButton(2).getAttribute("aria-pressed")).toBe(
-            "true",
+        act(() => first.focus());
+
+        expect(document.activeElement).toBe(first);
+
+        pointerClick(second, 200, 120);
+
+        expect(document.activeElement).toBe(second);
+
+        expect(first.getAttribute("aria-expanded")).toBe("false");
+        expect(second.getAttribute("aria-expanded")).toBe("true");
+
+        expect(document.activeElement).not.toBe(removeButton());
+        expect(onRemove).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(second, { key: "Escape" });
+
+        expect(document.activeElement).toBe(second);
+        expect(second.getAttribute("aria-expanded")).toBe("false");
+
+        expect(onRemove).not.toHaveBeenCalled();
+    });
+
+    it("does not initiate area focus during ordinary pointer activation", () => {
+        const { container } = render(
+            <Harness initialAreas={[firstArea, secondArea]} />,
         );
 
-        fireEvent.click(removeButton());
+        prepareSurface(container);
+
+        const second = areaButton(2);
+
+        pointerClick(second, 200, 120);
+
+        expect(second.getAttribute("aria-expanded")).toBe("true");
+        expect(document.activeElement).not.toBe(second);
+        expect(document.activeElement).not.toBe(removeButton());
+    });
+
+    it("opens an individual action and removes only the requested area", () => {
+        const onRemove = vi.fn();
+
+        const { container } = render(
+            <Harness
+                initialAreas={[secondArea, firstArea]}
+                onRemove={onRemove}
+            />,
+        );
+
+        prepareSurface(container);
+
+        const first = areaButton(1);
+        const second = areaButton(2);
+
+        pointerClick(first, 85, 65);
+
+        expect(first.getAttribute("aria-expanded")).toBe("true");
+        expect(first.hasAttribute("aria-pressed")).toBe(false);
+
+        expect(document.activeElement).not.toBe(removeButton());
+
+        pointerClick(second, 200, 120);
+
+        expect(first.getAttribute("aria-expanded")).toBe("false");
+        expect(second.getAttribute("aria-expanded")).toBe("true");
+
+        expect(onRemove).not.toHaveBeenCalled();
+
+        fireEvent.click(removeButton(), { detail: 1 });
 
         expect(onRemove.mock.calls).toEqual([
-            [1, "image-1", "area-1"],
-            [1, "image-1", "area-2"],
+            [1, image.imageId, secondArea.areaId],
         ]);
 
-        expect(
-            container.querySelectorAll(".jr-image-area--interactive"),
-        ).toHaveLength(0);
+        expect(areaButton(1)).toBe(first);
+        expect(document.activeElement).not.toBe(first);
 
         expect(screen.getByRole("status").textContent).toBe(
-            "Redaction areas 1 and 2 removed.",
+            "Redaction area 2 removed.",
         );
-
-        expect(wholeButton().disabled).toBe(false);
     });
 
-    it("removes only the selected area", () => {
+    it("dismisses removal on Escape, outside interaction, scrolling, resizing and mode change", () => {
         const onRemove = vi.fn();
 
-        const { container } = render(
+        const { container, rerender } = render(
             <Harness
-                initialAreas={[firstArea, secondArea]}
+                initialAreas={[firstArea]}
                 onRemove={onRemove}
             />,
         );
 
         prepareSurface(container);
 
-        fireEvent.click(areaButton(1));
-        fireEvent.click(removeButton());
+        const first = areaButton(1);
 
-        expect(onRemove).toHaveBeenCalledTimes(1);
-        expect(onRemove).toHaveBeenCalledWith(
-            1,
-            "image-1",
-            "area-1",
+        fireEvent.click(first);
+
+        expect(document.activeElement).toBe(removeButton());
+
+        fireEvent.keyDown(removeButton(), {
+            key: "Escape",
+        });
+
+        expect(document.activeElement).toBe(first);
+
+        expect(screen.queryByRole("button", {
+            name: "Remove redaction",
+        })).toBeNull();
+
+        for (const dismiss of [
+            () => fireEvent.pointerDown(document.body),
+            () => fireEvent.scroll(window),
+            () => fireEvent.resize(window),
+            () => rerender(
+                <Harness
+                    initialAreas={[firstArea]}
+                    redact={false}
+                    onRemove={onRemove}
+                />,
+            ),
+        ]) {
+            fireEvent.click(first);
+
+            expect(removeButton()).toBeTruthy();
+
+            dismiss();
+
+            expect(screen.queryByRole("button", {
+                name: "Remove redaction",
+            })).toBeNull();
+        }
+
+        expect(onRemove).not.toHaveBeenCalled();
+    });
+
+    it("distinguishes overlapping drawing and a returning drag from area activation", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness
+                initialAreas={[firstArea]}
+                onAdd={onAdd}
+            />,
         );
 
-        expect(
-            container.querySelectorAll(".jr-image-area--interactive"),
-        ).toHaveLength(1);
+        prepareSurface(container);
 
-        expect(wholeButton().disabled).toBe(true);
+        const first = areaButton(1);
+
+        const start = {
+            button: 0,
+            pointerId: 1,
+            isPrimary: true,
+            clientX: 80,
+            clientY: 60,
+        };
+
+        const end = {
+            ...start,
+            clientX: 160,
+            clientY: 110,
+        };
+
+        for (const release of [start, end]) {
+            fireEvent.pointerDown(first, start);
+            fireEvent.pointerMove(first, end);
+            fireEvent.pointerUp(first, release);
+            fireEvent.click(first, { detail: 1 });
+
+            expect(
+                first.getAttribute("aria-expanded"),
+            ).toBe("false");
+
+            expect(screen.queryByRole("button", {
+                name: "Remove redaction",
+            })).toBeNull();
+        }
+
+        expect(onAdd).toHaveBeenCalledTimes(1);
+        expect(areaButton(2)).toBeTruthy();
     });
 
     it("preserves surviving area numbers after an older area is removed", () => {
@@ -1959,9 +2010,7 @@ describe("Design-aligned image-area editor", () => {
 
         fireEvent.click(areaButton(2));
 
-        expect(screen.getByRole("status").textContent).toBe(
-            "Redaction area 2 selected.",
-        );
+        expect(document.activeElement).toBe(removeButton());
 
         fireEvent.click(removeButton());
 
@@ -2011,6 +2060,7 @@ describe("Design-aligned image-area editor", () => {
         const surface = prepareSurface(container);
 
         fireEvent.click(areaButton(1));
+        fireEvent.click(removeButton());
         fireEvent.click(areaButton(2));
         fireEvent.click(removeButton());
 
@@ -2082,9 +2132,9 @@ describe("Design-aligned image-area editor", () => {
 
         const surface = prepareSurface(container);
 
-        // Rejected 20x20px draft.
+        // Rejected 7x7px draft.
         pointerClick(surface, 20, 20);
-        pointerClick(surface, 40, 40);
+        pointerClick(surface, 27, 27);
 
         expect(
             container.querySelectorAll(
@@ -2102,46 +2152,30 @@ describe("Design-aligned image-area editor", () => {
         );
     });
 
-    it("uses the shared Remove button for whole-image redaction", () => {
-        const { container } = render(<Harness />);
-        const surface = prepareSurface(container);
-
-        fireEvent.click(wholeButton(), { detail: 0 });
-
-        expect(
-            container.querySelector(".jr-image-area--whole"),
-        ).not.toBeNull();
-
-        expect(wholeButton().disabled).toBe(true);
-        expect(removeButton().disabled).toBe(false);
-        expect(document.activeElement).toBe(removeButton());
-
-        // A whole-redacted image is not focusable, even
-        // through an explicit programmatic focus request.
-        expect(surface.hasAttribute("tabindex")).toBe(false);
-
-        act(() => surface.focus());
-
-        expect(document.activeElement).toBe(removeButton());
-
-        expect(
-            container.querySelector(".jr-image-area--whole")
-                ?.hasAttribute("tabindex"),
-        ).toBe(false);
-
-        expect(screen.getByRole("status").textContent).toBe(
-            "Image 1 redacted.",
+    it("removes a previously saved whole-image redaction", () => {
+        const { container } = render(
+            <Harness initialWhole />,
         );
 
-        fireEvent.click(removeButton(), { detail: 0 });
+        const frame = prepareSurface(container);
 
         expect(
-            container.querySelector(".jr-image-area--whole"),
-        ).toBeNull();
+            frame.getAttribute("data-can-draw"),
+        ).toBe("false");
 
-        expect(document.activeElement).toBe(surface);
-        expect(surface.tabIndex).toBe(0);
-        expect(wholeButton().disabled).toBe(false);
+        fireEvent.click(screen.getByRole("button", {
+            name: "Image 1 redaction",
+        }));
+
+        expect(document.activeElement).toBe(removeButton());
+
+        fireEvent.click(removeButton());
+
+        expect(document.activeElement).toBe(frame);
+
+        expect(
+            frame.getAttribute("data-can-draw"),
+        ).toBe("true");
 
         expect(screen.getByRole("status").textContent).toBe(
             "Image 1 redaction removed.",
@@ -2168,8 +2202,6 @@ describe("Design-aligned image-area editor", () => {
             "Draw a redaction area on Image 1",
             "Redaction area 1",
             "Redaction area 2",
-            "Redact whole image",
-            "Remove redactions",
             "How to redact areas of the image",
         ]);
     });
@@ -2195,56 +2227,28 @@ describe("Design-aligned image-area editor", () => {
         ]);
     });
 
-    it("retains area focus during selection and returns focus to the image after keyboard removal", () => {
-        const onRemove = vi.fn();
-
+    it("returns keyboard focus to the previous surviving area and then the image", () => {
         const { container } = render(
-            <Harness
-                initialAreas={[firstArea, secondArea]}
-                onRemove={onRemove}
-            />,
+            <Harness initialAreas={[secondArea, firstArea]} />,
         );
 
-        const surface = prepareSurface(container);
+        const frame = prepareSurface(container);
 
-        const first = areaButton(1);
+        for (const number of [2, 1]) {
+            fireEvent.click(areaButton(number));
 
-        act(() => first.focus());
+            expect(document.activeElement).toBe(removeButton());
 
-        fireEvent.click(first, { detail: 0 });
+            fireEvent.click(removeButton());
 
-        expect(document.activeElement).toBe(first);
+            expect(document.activeElement).toBe(
+                number === 2 ? areaButton(1) : frame,
+            );
 
-        expect(first.getAttribute("aria-pressed")).toBe(
-            "true",
-        );
-
-        expect(removeButton().disabled).toBe(false);
-        expect(wholeButton().disabled).toBe(true);
-
-        act(() => removeButton().focus());
-
-        fireEvent.click(removeButton(), { detail: 0 });
-
-        expect(onRemove).toHaveBeenCalledTimes(1);
-
-        expect(onRemove).toHaveBeenCalledWith(
-            1,
-            image.imageId,
-            firstArea.areaId,
-        );
-
-        expect(screen.queryByRole("button", {
-            name: "Redaction area 1",
-        })).toBeNull();
-
-        expect(areaButton(2)).toBeTruthy();
-        expect(document.activeElement).toBe(surface);
-        expect(removeButton().disabled).toBe(true);
-
-        expect(screen.getByRole("status").textContent).toBe(
-            "Redaction area 1 removed.",
-        );
+            expect(screen.getByRole("status").textContent).toBe(
+                `Redaction area ${number} removed.`,
+            );
+        }
     });
 
     it("continues an existing area-focus journey through newly created areas", () => {
@@ -2274,7 +2278,7 @@ describe("Design-aligned image-area editor", () => {
         expect(onAdd).toHaveBeenCalledTimes(1);
         expect(document.activeElement).toBe(areaButton(2));
 
-        expect(areaButton(2).getAttribute("aria-pressed")).toBe(
+        expect(areaButton(2).getAttribute("aria-expanded")).toBe(
             "false",
         );
 
@@ -2302,7 +2306,7 @@ describe("Design-aligned image-area editor", () => {
             "data-restored-focus",
         )).toBe("true");
 
-        expect(areaButton(3).getAttribute("aria-pressed")).toBe(
+        expect(areaButton(3).getAttribute("aria-expanded")).toBe(
             "false",
         );
 
@@ -2391,7 +2395,7 @@ describe("Design-aligned image-area editor", () => {
             "data-restored-focus",
         )).toBe(false);
 
-        expect(areaButton(2).getAttribute("aria-pressed")).toBe(
+        expect(areaButton(2).getAttribute("aria-expanded")).toBe(
             "false",
         );
 
@@ -2442,7 +2446,7 @@ describe("Design-aligned image-area editor", () => {
         act(() => areaButton(1).focus());
 
         pointerClick(surface, 240, 20);
-        pointerClick(surface, 250, 30);
+        pointerClick(surface, 247, 30);
 
         expect(onAdd).not.toHaveBeenCalled();
 
@@ -2499,7 +2503,7 @@ describe("Design-aligned image-area editor", () => {
         )).toBe(false);
     });
 
-    it("replaces editing buttons with guidance in Select mode", () => {
+    it("disables image interactions and displays guidance in Select mode", () => {
         const onAdd = vi.fn();
 
         const { container, rerender } = render(
@@ -2512,14 +2516,6 @@ describe("Design-aligned image-area editor", () => {
 
         const surface = prepareSurface(container);
 
-        const whole = container.querySelector(
-            ".jr-image-whole-button",
-        ) as HTMLButtonElement;
-
-        const remove = container.querySelector(
-            ".jr-image-remove-button",
-        ) as HTMLButtonElement;
-
         const inset = container.querySelector(
             ".jr-image-select-inset",
         ) as HTMLElement;
@@ -2530,15 +2526,6 @@ describe("Design-aligned image-area editor", () => {
 
         expect(inset.style.visibility).toBe("visible");
         expect(inset.hasAttribute("inert")).toBe(false);
-
-        expect(whole.disabled).toBe(true);
-        expect(remove.disabled).toBe(true);
-
-        expect(whole.style.visibility).toBe("hidden");
-        expect(remove.style.visibility).toBe("hidden");
-
-        expect(whole.hasAttribute("inert")).toBe(true);
-        expect(remove.hasAttribute("inert")).toBe(true);
 
         expect(screen.queryByRole("button", {
             name: "Redact whole image",
@@ -2564,9 +2551,6 @@ describe("Design-aligned image-area editor", () => {
 
         expect(inset.style.visibility).toBe("hidden");
         expect(inset.hasAttribute("inert")).toBe(true);
-
-        expect(whole.style.visibility).toBe("");
-        expect(remove.style.visibility).toBe("");
 
         rerender(
             <Harness
@@ -2608,16 +2592,6 @@ describe("Design-aligned image-area editor", () => {
         ).toBeNull();
 
         expect(
-            container.querySelector(".jr-image-whole-button")
-                ?.hasAttribute("inert"),
-        ).toBe(true);
-
-        expect(
-            container.querySelector(".jr-image-remove-button")
-                ?.hasAttribute("inert"),
-        ).toBe(true);
-
-        expect(
             container.querySelector(".jr-image-area-guidance-slot")
                 ?.hasAttribute("inert"),
         ).toBe(true);
@@ -2629,118 +2603,138 @@ describe("Design-aligned image-area editor", () => {
         expect(screen.queryByRole("status")).toBeNull();
     });
 
-    it("places the image and label in an independent container", () => {
+    it("keeps both overlays aligned with the image and guidance outside drawing", () => {
         const { container } = render(
             <Harness initialAreas={[firstArea]} />,
         );
+
+        const frame = prepareSurface(container);
+
+        const stage = container.querySelector(
+            ".jr-review-image-stage",
+        )!;
 
         const panel = container.querySelector(
             ".jr-review-image-panel",
         )!;
 
-        const imageContainer = panel.querySelector(
-            ".jr-review-image-and-label",
-        )!;
+        expect(stage.parentElement).toBe(panel);
 
-        const frame = imageContainer.querySelector(
-            ".jr-review-image-frame",
-        )!;
+        expect(Array.from(stage.children)).toEqual([
+            frame,
+            panel.querySelector(".jr-review-image-area-overlay"),
+            panel.querySelector(".jr-image-area-draft-overlay"),
+        ]);
 
-        const label = imageContainer.querySelector(
-            ".jr-review-image-title",
-        )!;
+        expect(stage.contains(
+            panel.querySelector("summary"),
+        )).toBe(false);
 
-        expect(imageContainer.parentElement).toBe(panel);
+        expect(panel.querySelector("summary")).not.toBeNull();
 
-        expect(imageContainer.firstElementChild).toBe(frame);
-        expect(imageContainer.lastElementChild).toBe(label);
-
-        expect(label.tagName).toBe("H2");
-        expect(label.classList.contains("govuk-heading-s")).toBe(true);
-
-        expect(imageContainer.querySelector(
-            ".jr-image-whole-button",
-        )).toBeNull();
-
-        expect(imageContainer.querySelector(
-            ".jr-image-area-guidance",
-        )).toBeNull();
+        expect(panel.querySelector("h2")?.id).toBe(
+            panel.getAttribute("aria-labelledby"),
+        );
     });
 
-    it("groups the controls independently of the image width", () => {
+    it("has no persistent removal or whole-image action", () => {
         const { container } = render(<Harness />);
 
-        const controls = container.querySelector(
-            ".jr-image-controls",
-        )!;
+        prepareSurface(container);
 
-        const actionSlot = controls.querySelector(
-            ".jr-image-action-slot",
-        )!;
+        expect(screen.queryByRole("button", {
+            name: /^(Redact whole image|Remove redactions?)$/,
+        })).toBeNull();
 
-        const buttonGroup = actionSlot.querySelector(
-            ".govuk-button-group",
-        )!;
-
-        expect(buttonGroup.querySelector(
-            ".jr-image-whole-button",
-        )).not.toBeNull();
-
-        expect(buttonGroup.querySelector(
-            ".jr-image-remove-button",
-        )).not.toBeNull();
-
-        expect(actionSlot.querySelector(
-            ".jr-image-select-inset",
-        )).not.toBeNull();
-
-        expect(controls.querySelector(
-            ".jr-image-area-guidance",
-        )).not.toBeNull();
+        expect(
+            container.querySelector(".jr-image-area-checkmark"),
+        ).toBeNull();
     });
 
-    it("reserves the image border without changing overlay aspect ratio", () => {
+    it.each([
+        [-10, -10, 410, 210],
+        [410, 210, -10, -10],
+        [-10, 210, 410, -10],
+        [410, -10, -10, 210],
+    ])(
+        "clamps a full-image drag from (%i,%i) to (%i,%i)",
+        (x, y, endX, endY) => {
+            const onAdd = vi.fn();
+
+            const { container } = render(
+                <Harness onAdd={onAdd} />,
+            );
+
+            const frame = prepareSurface(container);
+
+            const start = {
+                button: 0,
+                pointerId: 1,
+                pointerType: "mouse",
+                isPrimary: true,
+                clientX: x,
+                clientY: y,
+            };
+
+            const end = {
+                ...start,
+                clientX: endX,
+                clientY: endY,
+            };
+
+            fireEvent.pointerDown(frame, start);
+            fireEvent.pointerMove(frame, end);
+            fireEvent.pointerUp(frame, end);
+
+            expect(onAdd.mock.calls).toEqual([
+                [
+                    1,
+                    image.imageId,
+                    { x0: 0, y0: 0, x1: 1, y1: 1 },
+                ],
+            ]);
+        },
+    );
+
+    it("validates only the part of a two-click area inside an offset image", () => {
+        const onAdd = vi.fn();
+
         const { container } = render(
-            <Harness initialAreas={[firstArea]} />,
+            <Harness onAdd={onAdd} />,
         );
 
-        const frame = container.querySelector(
-            ".jr-review-image-frame",
-        ) as HTMLElement;
+        const frame = prepareSurface(container);
 
-        const overlay = container.querySelector(
-            ".jr-review-image-area-overlay",
-        ) as HTMLElement;
+        Object.defineProperty(frame, "getBoundingClientRect", {
+            configurable: true,
+            value: () => new DOMRect(80, 60, 400, 200),
+        });
 
-        const imageContainer = container.querySelector(
-            ".jr-review-image-and-label",
-        ) as HTMLElement;
+        // Same edge, 7x8px and 8x7px after clipping.
+        for (const [x, y] of [
+            [79, 180],
+            [87, 68],
+            [88, 67],
+        ]) {
+            pointerClick(frame, 65, 45);
+            pointerClick(frame, x, y);
 
-        expect(overlay.style.width).toBe(frame.style.width);
+            expect(onAdd).not.toHaveBeenCalled();
+        }
 
-        expect(overlay.style.aspectRatio).toBe(
-            frame.style.aspectRatio,
-        );
+        // Exactly 8x8px inside the image.
+        pointerClick(frame, 65, 45);
+        pointerClick(frame, 88, 68);
 
-        expect(overlay.style.maxWidth).toBe(
-            "calc(100% - 2px)",
-        );
+        expect(onAdd.mock.calls).toEqual([
+            [
+                1,
+                image.imageId,
+                { x0: 0, y0: 0, x1: 0.02, y1: 0.04 },
+            ],
+        ]);
 
-        expect(parseFloat(imageContainer.style.width))
-            .toBeCloseTo(
-                parseFloat(frame.style.width) + 2,
-                8,
-            );
-
-        expect(parseFloat(imageContainer.style.minWidth))
-            .toBeCloseTo(
-                parseFloat(frame.style.minWidth) + 2,
-                8,
-            );
-
-        expect(overlay.style.minWidth).toBe(
-            frame.style.minWidth,
-        );
+        expect(areaButton(1)).toBeTruthy();
     });
 
     it("preserves image redactions without editing controls in read-only mode", () => {
@@ -2756,7 +2750,7 @@ describe("Design-aligned image-area editor", () => {
         );
 
         expect(container.querySelector(
-            ".jr-review-image-and-label",
+            ".jr-review-image-stage",
         )).not.toBeNull();
 
         expect(container.querySelector(
@@ -2805,16 +2799,15 @@ describe("Design-aligned image-area editor", () => {
                 ".jr-review-image-frame",
             ) as HTMLElement;
 
-            const overlay = container.querySelector(
-                ".jr-review-image-area-overlay",
-            ) as HTMLElement;
+            const panel = frame.closest<HTMLElement>(
+                ".jr-review-image-panel",
+            )!;
 
-            expect(parseFloat(frame.style.width)).toBeCloseTo(
-                expectedWidth,
-                5,
-            );
-
-            expect(frame.style.maxWidth).toBe("100%");
+            expect(
+                parseFloat(
+                    panel.style.getPropertyValue("--jr-image-width"),
+                ),
+            ).toBeCloseTo(expectedWidth, 5);
 
             const [ratioWidth, ratioHeight] =
                 frame.style.aspectRatio
@@ -2825,19 +2818,11 @@ describe("Design-aligned image-area editor", () => {
                 width / height,
                 8,
             );
-
-            expect(overlay.style.width).toBe(
-                frame.style.width,
-            );
-
-            expect(overlay.style.aspectRatio).toBe(
-                frame.style.aspectRatio,
-            );
         },
     );
 
 
-    it("requires both minimum dimensions before completing a keyboard redaction", () => {
+    it("rejects a keyboard area clipped to five pixels at the edge", () => {
         const onAdd = vi.fn();
 
         const { container } = render(
@@ -2846,36 +2831,31 @@ describe("Design-aligned image-area editor", () => {
 
         const surface = prepareSurface(container);
 
-        fireEvent.focus(surface);
-
-        // Start at the centre of the image.
-        fireEvent.keyDown(surface, { key: "Enter" });
-
-        // Draw a 40x10px rectangle.
-        fireEvent.keyDown(surface, { key: "ArrowRight" });
-        fireEvent.keyDown(surface, {
-            key: "ArrowDown",
-            shiftKey: true,
+        Object.defineProperty(surface, "getBoundingClientRect", {
+            configurable: true,
+            value: () => new DOMRect(0, 0, 410, 200),
         });
 
-        // Height is below the required 32px.
+        act(() => surface.focus());
+
+        for (let index = 0; index < 5; index++) {
+            fireEvent.keyDown(surface, { key: "ArrowRight" });
+        }
+
+        // The first corner is x=405.
+        // The next movement stops at the image edge x=410.
+        fireEvent.keyDown(surface, { key: "Enter" });
+        fireEvent.keyDown(surface, { key: "ArrowRight" });
+        fireEvent.keyDown(surface, { key: "ArrowDown" });
         fireEvent.keyDown(surface, { key: "Enter" });
 
         expect(onAdd).not.toHaveBeenCalled();
 
         expect(screen.getByRole("status").textContent).toBe(
-            "Choose an area at least 36 pixels wide and 32 pixels high.",
+            "Choose an area at least 8 pixels wide and 8 pixels high.",
         );
 
-        // Increase the height from 10px to 40px
-        // using three additional fine movements.
-        for (let index = 0; index < 3; index++) {
-            fireEvent.keyDown(surface, {
-                key: "ArrowDown",
-                shiftKey: true,
-            });
-        }
-
+        fireEvent.keyDown(surface, { key: "ArrowLeft" });
         fireEvent.keyDown(surface, { key: "Enter" });
 
         expect(onAdd).toHaveBeenCalledTimes(1);
@@ -2883,6 +2863,46 @@ describe("Design-aligned image-area editor", () => {
         expect(screen.getByRole("status").textContent).toBe(
             "Redaction area 1 created.",
         );
+    });
+
+    it("keeps an 8px decision separate from its clickable target", () => {
+        const onAdd = vi.fn();
+
+        const { container } = render(
+            <Harness onAdd={onAdd} />,
+        );
+
+        const surface = prepareSurface(container);
+
+        pointerClick(surface, 0, 0);
+        pointerClick(surface, 8, 8);
+
+        expect(onAdd).toHaveBeenCalledWith(
+            1,
+            "image-1",
+            {
+                x0: 0,
+                y0: 0,
+                x1: 0.02,
+                y1: 0.04,
+            },
+        );
+
+        const button = areaButton(1);
+
+        expect(button.style.width).toBe("2%");
+        expect(button.style.height).toBe("4%");
+
+        const target = button.querySelector<HTMLElement>(
+            ".jr-image-area__target",
+        );
+
+        expect(target?.style.width).toBe("24px");
+        expect(target?.style.height).toBe("24px");
+
+        expect(
+            target?.getAttribute("aria-hidden"),
+        ).toBe("true");
     });
 
 
@@ -2923,50 +2943,36 @@ describe("Design-aligned image-area editor", () => {
 
             const frame = prepareSurface(container);
 
-            const imageContainer = container.querySelector(
-                ".jr-review-image-and-label",
-            ) as HTMLElement;
+            const panel = frame.closest<HTMLElement>(
+                ".jr-review-image-panel",
+            )!;
 
-            const overlay = container.querySelector(
+            expect(
+                parseFloat(
+                    panel.style.getPropertyValue("--jr-image-width"),
+                ),
+            ).toBeCloseTo(preferredWidth, 8);
+
+            expect(
+                parseFloat(
+                    panel.style.getPropertyValue("--jr-image-min-width"),
+                ),
+            ).toBeCloseTo(minimumWidth, 8);
+
+            for (const selector of [
                 ".jr-review-image-area-overlay",
-            ) as HTMLElement;
-
-            const draftOverlay = container.querySelector(
                 ".jr-image-area-draft-overlay",
-            ) as HTMLElement;
+            ]) {
+                const layer = panel.querySelector<HTMLElement>(
+                    selector,
+                )!;
 
-            expect(draftOverlay).not.toBeNull();
-
-            expect(parseFloat(frame.style.width))
-                .toBeCloseTo(preferredWidth, 8);
-
-            expect(parseFloat(frame.style.minWidth))
-                .toBeCloseTo(minimumWidth, 8);
-
-            expect(parseFloat(imageContainer.style.width))
-                .toBeCloseTo(preferredWidth + 2, 8);
-
-            expect(parseFloat(imageContainer.style.minWidth))
-                .toBeCloseTo(minimumWidth + 2, 8);
-
-            expect(frame.style.maxWidth).toBe("100%");
-
-            for (const layer of [overlay, draftOverlay]) {
-                expect(layer.style.width).toBe(
-                    frame.style.width,
+                expect(layer.parentElement).toBe(
+                    frame.parentElement,
                 );
 
-                expect(layer.style.minWidth).toBe(
-                    frame.style.minWidth,
-                );
-
-                expect(layer.style.aspectRatio).toBe(
-                    frame.style.aspectRatio,
-                );
-
-                expect(layer.style.maxWidth).toBe(
-                    "calc(100% - 2px)",
-                );
+                expect(layer.style.width).toBe("");
+                expect(layer.style.aspectRatio).toBe("");
             }
         },
     );

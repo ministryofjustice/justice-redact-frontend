@@ -5,8 +5,9 @@ export type ImagePoint = {
     y: number;
 };
 
-export const MIN_IMAGE_AREA_WIDTH_PX = 36;
-export const MIN_IMAGE_AREA_HEIGHT_PX = 32;
+export const MIN_IMAGE_AREA_WIDTH_PX = 8;
+export const MIN_IMAGE_AREA_HEIGHT_PX = 8;
+export const MIN_IMAGE_TARGET_PX = 24;
 export const MAX_IMAGE_WIDTH_PX = 940;
 export const MIN_IMAGE_DISPLAY_SIZE_PX = 260;
 
@@ -150,4 +151,84 @@ export function normalizedImageArea(
     }
 
     return { x0, y0, x1, y1 };
+}
+
+
+/**
+ * Calculate the invisible pointer target in rendered CSS pixels.
+ *
+ * The visible and persisted redaction rectangle remains unchanged.
+ * Return null when no additional interaction area is required.
+ */
+export function imageAreaTargetSize(
+    rect: ImageAreaRect,
+    surfaceWidth: number,
+    surfaceHeight: number,
+): { width: number; height: number } | null {
+    if (
+        !Number.isFinite(surfaceWidth) ||
+        !Number.isFinite(surfaceHeight) ||
+        surfaceWidth <= 0 ||
+        surfaceHeight <= 0
+    ) {
+        return null;
+    }
+
+    function renderedSize(
+        fraction: number,
+        dimension: number,
+    ): number {
+        const px = fraction * dimension;
+        const nearest = Math.round(px);
+
+        // Avoid an extra pixel on each side caused by
+        // negligible normalisation rounding errors.
+        const tolerance =
+            Number.EPSILON * dimension * 8;
+
+        return Math.abs(px - nearest) <= tolerance
+            ? nearest
+            : px;
+    }
+
+    const width = renderedSize(
+        rect.x1 - rect.x0,
+        surfaceWidth,
+    );
+
+    const height = renderedSize(
+        rect.y1 - rect.y0,
+        surfaceHeight,
+    );
+
+    if (
+        !Number.isFinite(width) ||
+        !Number.isFinite(height) ||
+        width <= 0 ||
+        height <= 0 ||
+        (
+            width >= MIN_IMAGE_TARGET_PX &&
+            height >= MIN_IMAGE_TARGET_PX
+        )
+    ) {
+        return null;
+    }
+
+    function expandedSize(px: number): number {
+        const missing = Math.max(
+            0,
+            MIN_IMAGE_TARGET_PX - px,
+        );
+
+        const extensionPerSide = Math.ceil(
+            missing / 2,
+        );
+
+        return px + extensionPerSide * 2;
+    }
+
+    return {
+        width: expandedSize(width),
+        height: expandedSize(height),
+    };
 }
