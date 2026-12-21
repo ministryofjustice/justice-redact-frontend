@@ -25,10 +25,14 @@ export default function ResendEmailPage() {
     const router = useRouter();
     const isRedirectingToAccessDenied = useRef(false);
 
-    const email = useSyncExternalStore(
+    const email = useSyncExternalStore<
+        string | null | undefined
+    >(
         subscribeToVerificationEmail,
         getVerificationEmail,
-        () => null,
+        // Browser verification storage has not yet been
+        // read during server rendering and hydration.
+        () => undefined,
     );
 
     const [isSubmitting, setIsSubmitting] =
@@ -54,7 +58,11 @@ export default function ResendEmailPage() {
     }, [hasServiceError]);
 
     useEffect(() => {
-        if (!email && !isRedirectingToAccessDenied.current) {
+        if (
+            email !== undefined &&
+            !email &&
+            !isRedirectingToAccessDenied.current
+        ) {
             router.replace("/");
         }
     }, [email, router]);

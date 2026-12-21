@@ -49,6 +49,7 @@ export type ReviewImage = {
     imageNumber?: number;
     imageRecordId: string | null;
     imageUrl: string | null;
+    previewSha256?: string;
     alt: string | null;
     bbox: ReviewBBox | null;
 };
@@ -80,10 +81,19 @@ export type ReviewFinding = {
     sectionLabel: string | null;
 };
 
+export type ReviewProcessingAssets = {
+    layout: "job" | "claim";
+    jobId: string;
+    claimId?: string;
+    reviewIntegrityVersion?: number;
+    reviewManifestSha256?: string;
+};
+
 export type ReviewResponse = {
     documentId: string;
     filename: string;
     status: string;
+    processingAssets?: ReviewProcessingAssets | null;
     pages: ReviewPageData[];
     findings: ReviewFinding[];
     subjectDetails: {
@@ -137,6 +147,8 @@ export type ManualImageDecision = {
 };
 
 export type ImageAreaRect = {
+    drawnWidth?: number;
+    drawnHeight?: number;
     x0: number;
     y0: number;
     x1: number;

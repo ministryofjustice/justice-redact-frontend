@@ -21,7 +21,7 @@ function ProcessingContent() {
 
   const {
     processingProgress,
-    error,
+    errorVariant,
     returnError,
     isReturning,
     handleBackToSubjectDetails,
@@ -43,10 +43,10 @@ function ProcessingContent() {
     );
   }
 
-  if (!documentId || error) {
+  if (!documentId || errorVariant) {
     return (
       <ServiceErrorPage
-        variant={500}
+        variant={errorVariant ?? 500}
         documentId={documentId}
       />
     );

@@ -1,16 +1,26 @@
 "use client";
 
+import { validReviewArea } from "./imageAreaGeometry";
+
 import { useRedactionRemoveMenuPosition } from "@/features/documents/review/useRedactionRemoveMenuPosition";
 import {
   Suspense,
   useMemo,
+  useCallback,
   useState,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 import { useSearchParams } from "next/navigation";
 import { useReviewData } from "./useReviewData";
 import { useReviewPages } from "./useReviewPages";
+import { useReviewImageAssets } from "./useReviewImageAssets";
+import { ReviewImageAssetsContext } from "./reviewImageAssetsContext";
+import type { ReviewRead } from "./reviewRead";
+import {
+  isReviewContentIntegrityError,
+} from "../lib/documentFailures";
 import { useReviewDecisionPersistence } from "../../features/documents/review/useReviewDecisionPersistence";
 import { useApplyRedactions } from "../../features/documents/review/useApplyRedactions";
 import { useReviewFindWorkflows } from "../../features/documents/review/useReviewFindWorkflows";
@@ -112,10 +122,10 @@ function ReviewDocument({
   const {
     runReviewRead,
     manualSelections,
-    setManualSelections,
+    setManualSelections: persistManualSelections,
     addImageAreaDecision,
     pageStatuses,
-    setPageStatuses,
+    setPageStatuses: persistPageStatuses,
     pageActionAnnouncement,
     hasLoadedPersistedDecisions,
     decisionLoadError,
@@ -125,21 +135,55 @@ function ReviewDocument({
     saveBeforeApply,
     connectionState,
     hasUnconfirmedDecisions,
-    isReviewInteractionLocked,
+    isReviewInteractionLocked: isConnectionInteractionLocked,
     terminalError,
     dismissConnectionRestored,
     releaseApplyReservation,
-    canInteract,
-    isConnectionBlocked,
+    canInteract: canPersistInteraction,
+    isConnectionBlocked: isPersistenceConnectionBlocked,
   } = useReviewDecisionPersistence(
     documentId,
     Boolean(documentId),
   );
 
+  const [
+    hasReviewIntegrityFailure,
+    setHasReviewIntegrityFailure,
+  ] = useState(false);
+
+  const contentReadyRef = useRef(false);
+  const integrityFailureRef = useRef(false);
+
+  const markReviewIntegrityFailure = useCallback(() => {
+    integrityFailureRef.current = true;
+    contentReadyRef.current = false;
+
+    setHasReviewIntegrityFailure(true);
+  }, []);
+
+  const runValidatedReviewRead: ReviewRead = useCallback(
+    <T,>(operation: () => Promise<T>): Promise<T> =>
+      runReviewRead(async () => {
+        try {
+          return await operation();
+        } catch (cause) {
+          if (isReviewContentIntegrityError(cause)) {
+            markReviewIntegrityFailure();
+          }
+
+          throw cause;
+        }
+      }),
+    [
+      runReviewRead,
+      markReviewIntegrityFailure,
+    ],
+  );
+
   const { data, isLoading, error } = useReviewData(
     documentId,
     true,
-    runReviewRead,
+    runValidatedReviewRead,
   );
 
   const isReturnToEndReady =
@@ -155,6 +199,127 @@ function ReviewDocument({
 
   const selectedRangeStart =
     selectedRangeStartOverride ?? initialRangeStart;
+
+  const requestedPageStart =
+    selectedRangeStart + 1;
+
+  const requestedPageEnd =
+    data && data.summary.totalPages > 0
+      ? Math.min(
+        data.summary.totalPages,
+        selectedRangeStart + PAGES_PER_BATCH
+      )
+      : null;
+
+  const {
+    pages: visiblePages,
+    isLoading: isPagesLoading,
+    error: pagesError,
+  } = useReviewPages(
+    documentId,
+    requestedPageStart,
+    requestedPageEnd,
+    Boolean(data) && isReturnToEndReady,
+    runValidatedReviewRead,
+  );
+
+  const imageBatch = useReviewImageAssets({
+    documentId,
+    batchKey: `${requestedPageStart}:${requestedPageEnd}`,
+    pages: visiblePages,
+    enabled: Boolean(
+      documentId &&
+      data &&
+      requestedPageEnd !== null &&
+      !isLoading &&
+      !error &&
+      !isPagesLoading &&
+      !pagesError &&
+      !hasReviewIntegrityFailure &&
+      !terminalError &&
+      !decisionLoadError &&
+      visiblePages.length ===
+      requestedPageEnd - requestedPageStart + 1
+    ),
+    renderingEnabled:
+      hasLoadedPersistedDecisions ||
+      isConnectionInteractionLocked,
+    runReviewRead: runValidatedReviewRead,
+    onIntegrityFailure: markReviewIntegrityFailure,
+  });
+
+  const hasReadyReviewContent = (
+    Boolean(data) &&
+    imageBatch.isReady &&
+    !hasReviewIntegrityFailure
+  );
+
+  const isReviewInteractionLocked = (
+    isConnectionInteractionLocked ||
+    !hasReadyReviewContent
+  );
+
+  useLayoutEffect(() => {
+    contentReadyRef.current =
+      hasReadyReviewContent &&
+      !integrityFailureRef.current;
+
+    return () => {
+      contentReadyRef.current = false;
+    };
+  }, [
+    hasReadyReviewContent,
+    requestedPageStart,
+    requestedPageEnd,
+  ]);
+
+  const canInteract = useCallback(() => (
+    contentReadyRef.current &&
+    !integrityFailureRef.current &&
+    canPersistInteraction()
+  ), [canPersistInteraction]);
+
+  const isConnectionBlocked = useCallback(() => (
+    !contentReadyRef.current ||
+    integrityFailureRef.current ||
+    isPersistenceConnectionBlocked()
+  ), [isPersistenceConnectionBlocked]);
+
+  const setManualSelections = useCallback(
+    (
+      action: Parameters<typeof persistManualSelections>[0],
+    ) => {
+      if (canInteract()) {
+        persistManualSelections(action);
+      }
+    },
+    [canInteract, persistManualSelections],
+  );
+
+  const setPageStatuses = useCallback(
+    (
+      action: Parameters<typeof persistPageStatuses>[0],
+    ) => {
+      if (canInteract()) {
+        persistPageStatuses(action);
+      }
+    },
+    [canInteract, persistPageStatuses],
+  );
+
+  function handleSelectRangeStart(start: number) {
+    if (
+      !canInteract() ||
+      start === selectedRangeStart
+    ) {
+      return;
+    }
+
+    // Close the interaction gate before requesting
+    // the next batch.
+    contentReadyRef.current = false;
+    setSelectedRangeStart(start);
+  }
 
   const [reviewMode, setReviewMode] = useState<ReviewMode>("redact");
   const {
@@ -200,16 +365,20 @@ function ReviewDocument({
   } = useReviewFindWorkflows(
     documentId,
     canInteract,
-    runReviewRead,
+    runValidatedReviewRead,
   );
 
   useEffect(() => {
-    if (isReviewInteractionLocked) {
+    if (
+      isReviewInteractionLocked ||
+      hasReviewIntegrityFailure
+    ) {
       cancelFindWorkflows();
       window.getSelection()?.removeAllRanges();
     }
   }, [
     isReviewInteractionLocked,
+    hasReviewIntegrityFailure,
     cancelFindWorkflows,
   ]);
 
@@ -228,34 +397,12 @@ function ReviewDocument({
     });
   }
 
-  const requestedPageStart =
-    selectedRangeStart + 1;
-
-  const requestedPageEnd =
-    data && data.summary.totalPages > 0
-      ? Math.min(
-        data.summary.totalPages,
-        selectedRangeStart + PAGES_PER_BATCH
-      )
-      : null;
-
-  const {
-    pages: visiblePages,
-    isLoading: isPagesLoading,
-    error: pagesError,
-  } = useReviewPages(
-    documentId,
-    requestedPageStart,
-    requestedPageEnd,
-    Boolean(data) && isReturnToEndReady,
-    runReviewRead,
-  );
-
   const displayedConnectionState =
     connectionState === "restored" &&
       (
         isLoading ||
         isPagesLoading ||
+        imageBatch.isLoading ||
         isSearchLoading ||
         (!data && !error)
       )
@@ -265,11 +412,13 @@ function ReviewDocument({
   usePageTitle(
     "Make redactions",
     Boolean(
+      hasReviewIntegrityFailure ||
       showApplyRedactionsFailure ||
       showNoChangesValidation ||
       connectionState === "interrupted" ||
       error ||
       pagesError ||
+      imageBatch.error ||
       searchError ||
       decisionSaveError ||
       applyRedactionsError ||
@@ -330,6 +479,7 @@ function ReviewDocument({
       !hasLoadedPersistedDecisions ||
       isPagesLoading ||
       pagesError ||
+      !hasReadyReviewContent ||
       !isLastBatch ||
       visiblePages[visiblePages.length - 1]?.pageNumber !==
       data.summary.totalPages
@@ -361,6 +511,7 @@ function ReviewDocument({
     hasLoadedPersistedDecisions,
     isPagesLoading,
     pagesError,
+    hasReadyReviewContent,
     isLastBatch,
     visiblePages,
   ]);
@@ -586,6 +737,10 @@ function ReviewDocument({
   }
 
   function handleReviewModeChange(nextMode: ReviewMode) {
+    if (!canInteract()) {
+      return;
+    }
+
     if (nextMode !== "redact") {
       closeRedactionRemoveMenu();
     }
@@ -604,6 +759,7 @@ function ReviewDocument({
     },
   ) {
     if (
+      !canInteract() ||
       !documentId ||
       !isRedactMode ||
       pageStatuses[pageNumber]
@@ -611,16 +767,7 @@ function ReviewDocument({
       return;
     }
 
-    if (
-      !Object.values(rect).every(
-        value =>
-          Number.isFinite(value) &&
-          value >= 0 &&
-          value <= 1
-      ) ||
-      rect.x1 <= rect.x0 ||
-      rect.y1 <= rect.y0
-    ) {
+    if (!validReviewArea(rect)) {
       return;
     }
 
@@ -643,6 +790,7 @@ function ReviewDocument({
     areaId: string,
   ) {
     if (
+      !canInteract() ||
       !documentId ||
       !isRedactMode ||
       pageStatuses[pageNumber]
@@ -664,48 +812,31 @@ function ReviewDocument({
     );
   }
 
-  function toggleImageRedaction(pageNumber: number, imageId: string) {
+  function removeLegacyImageRedaction(
+    pageNumber: number,
+    imageId: string,
+  ) {
     if (
+      !canInteract() ||
       !documentId ||
       !isRedactMode ||
       pageStatuses[pageNumber]
-    ) return;
+    ) {
+      return;
+    }
 
-    setManualSelections((prev) => {
-      const existing = prev.find(
-        (selection) =>
+    // Whole-image decisions from older saved reviews remain
+    // removable. New image redactions use image_area decisions.
+    setManualSelections(previous =>
+      previous.filter(selection =>
+        !(
           selection.kind === "image" &&
-          selection.pageNumber === pageNumber &&
-          selection.imageId === imageId
-      );
-
-      if (existing) {
-        return prev.filter((selection) => selection.id !== existing.id);
-      }
-
-      const hasPartialAreas = prev.some(
-        selection =>
           selection.documentId === documentId &&
-          selection.kind === "image_area" &&
           selection.pageNumber === pageNumber &&
           selection.imageId === imageId
-      );
-
-      if (hasPartialAreas) {
-        return prev;
-      }
-
-      return [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          documentId,
-          kind: "image",
-          pageNumber,
-          imageId,
-        },
-      ];
-    });
+        )
+      )
+    );
   }
 
   function removeRedactionsForPage(pageNumber: number) {
@@ -747,6 +878,7 @@ function ReviewDocument({
     selectedResults: FindInDocumentResult[]
   ): number {
     if (
+      !canInteract() ||
       !documentId ||
       !searchPages ||
       selectedResults.length === 0
@@ -784,7 +916,7 @@ function ReviewDocument({
       end: number;
     }
   ): number {
-    if (!documentId || !searchPages) {
+    if (!canInteract() || !documentId || !searchPages) {
       return 0;
     }
 
@@ -823,6 +955,7 @@ function ReviewDocument({
     selectedResults: FindInManualRedactionResult[]
   ): number {
     if (
+      !canInteract() ||
       !documentId ||
       !data ||
       selectedResults.length === 0
@@ -927,6 +1060,15 @@ function ReviewDocument({
     };
   });
 
+  if (hasReviewIntegrityFailure) {
+    return (
+      <ServiceErrorPage
+        variant="review-content-incomplete"
+        documentId={documentId}
+      />
+    );
+  }
+
   if (terminalError) {
     return (
       <ServiceErrorPage
@@ -948,7 +1090,7 @@ function ReviewDocument({
   if (
     data &&
     !hasLoadedPersistedDecisions &&
-    !isReviewInteractionLocked
+    !isConnectionInteractionLocked
   ) {
     return null;
   }
@@ -1010,9 +1152,14 @@ function ReviewDocument({
         )}
       <ReviewControlsHeader
         filename={data?.filename || "Document"}
+        interactionLocked={isReviewInteractionLocked}
         reviewMode={reviewMode}
         onReviewModeChange={handleReviewModeChange}
-        onQuickHelp={() => setIsQuickHelpOpen(true)}
+        onQuickHelp={() => {
+          if (canInteract()) {
+            setIsQuickHelpOpen(true);
+          }
+        }}
         onFindAndRedact={() => {
           void openFindAndRedact();
         }}
@@ -1100,94 +1247,101 @@ function ReviewDocument({
         isLoading={
           isLoading ||
           isPagesLoading ||
+          imageBatch.isLoading ||
           isSearchLoading
         }
         error={
-          isReviewInteractionLocked
+          isConnectionInteractionLocked
             ? null
             : decisionSaveError ??
             error ??
             pagesError ??
+            imageBatch.error ??
             searchError
         }
       />
 
-      {data && visiblePages.length > 0 && (
+      {data && imageBatch.context && visiblePages.length > 0 && (
         <>
-          <div
-            onMouseOver={handleRedactionMouseOver}
-            onMouseOut={handleRedactionMouseOut}
-            onMouseDownCapture={redactionClickGuard.onMouseDownCapture}
-            onMouseMoveCapture={redactionClickGuard.onMouseMoveCapture}
-            onMouseUpCapture={redactionClickGuard.onMouseUpCapture}
-            onClick={handleRedactionClick}
+          <ReviewImageAssetsContext.Provider
+            value={imageBatch.context}
           >
-            {visiblePages.map((page) => {
-              const findingsForPage = data.findings.filter(
-                (finding) => finding.pageNumber === page.pageNumber
-              );
+            <div
+              inert={isReviewInteractionLocked ? true : undefined}
+              onMouseOver={handleRedactionMouseOver}
+              onMouseOut={handleRedactionMouseOut}
+              onMouseDownCapture={redactionClickGuard.onMouseDownCapture}
+              onMouseMoveCapture={redactionClickGuard.onMouseMoveCapture}
+              onMouseUpCapture={redactionClickGuard.onMouseUpCapture}
+              onClick={handleRedactionClick}
+            >
+              {visiblePages.map((page) => {
+                const findingsForPage = data.findings.filter(
+                  (finding) => finding.pageNumber === page.pageNumber
+                );
 
-              const manualSelectionsForPage = manualSelections.filter(
-                (selection) =>
-                  selection.documentId === documentId &&
-                  selection.pageNumber === page.pageNumber
-              );
+                const manualSelectionsForPage = manualSelections.filter(
+                  (selection) =>
+                    selection.documentId === documentId &&
+                    selection.pageNumber === page.pageNumber
+                );
 
-              return (
-                <section
-                  key={page.pageNumber}
-                  className="jr-review-page"
-                  aria-labelledby={`review-page-${page.pageNumber}-heading`}
-                >
-                  <ReviewPageHeader
-                    pageNumber={page.pageNumber}
-                    pageStatus={pageStatuses[page.pageNumber]}
-                    isPreviewMode={isPreviewMode}
-                    onExempt={markPageExempted}
-                    onDelete={markPageDeleted}
-                    onRestore={restorePage}
-                  />
-
-                  {pageStatuses[page.pageNumber] ? (
-                    <details className="govuk-details jr-review-page__details">
-                      <summary className="govuk-details__summary">
-                        <span className="govuk-details__summary-text">
-                          View original content from page {page.pageNumber}
-                        </span>
-                      </summary>
-
-                      <div className="govuk-details__text">
-                        <PageContent
-                          page={page}
-                          findings={findingsForPage}
-                          manualSelections={manualSelectionsForPage}
-                          documentManualSelections={manualSelectionsForCurrentDocument()}
-                          isPreviewMode={isPreviewMode}
-                          isReadOnly
-                          isRedactMode={isRedactMode}
-                          onToggleImageRedaction={toggleImageRedaction}
-                          onAddImageArea={addImageArea}
-                          onRemoveImageArea={removeImageArea}
-                        />
-                      </div>
-                    </details>
-                  ) : (
-                    <PageContent
-                      page={page}
-                      findings={findingsForPage}
-                      manualSelections={manualSelectionsForPage}
-                      documentManualSelections={manualSelectionsForCurrentDocument()}
+                return (
+                  <section
+                    key={page.pageNumber}
+                    className="jr-review-page"
+                    aria-labelledby={`review-page-${page.pageNumber}-heading`}
+                  >
+                    <ReviewPageHeader
+                      pageNumber={page.pageNumber}
+                      pageStatus={pageStatuses[page.pageNumber]}
                       isPreviewMode={isPreviewMode}
-                      isRedactMode={isRedactMode}
-                      onToggleImageRedaction={toggleImageRedaction}
-                      onAddImageArea={addImageArea}
-                      onRemoveImageArea={removeImageArea}
+                      onExempt={markPageExempted}
+                      onDelete={markPageDeleted}
+                      onRestore={restorePage}
                     />
-                  )}
-                </section>
-              );
-            })}
-          </div>
+
+                    {pageStatuses[page.pageNumber] ? (
+                      <details className="govuk-details jr-review-page__details">
+                        <summary className="govuk-details__summary">
+                          <span className="govuk-details__summary-text">
+                            View original content from page {page.pageNumber}
+                          </span>
+                        </summary>
+
+                        <div className="govuk-details__text">
+                          <PageContent
+                            page={page}
+                            findings={findingsForPage}
+                            manualSelections={manualSelectionsForPage}
+                            documentManualSelections={manualSelectionsForCurrentDocument()}
+                            isPreviewMode={isPreviewMode}
+                            isReadOnly
+                            isRedactMode={isRedactMode && !isReviewInteractionLocked}
+                            onToggleImageRedaction={removeLegacyImageRedaction}
+                            onAddImageArea={addImageArea}
+                            onRemoveImageArea={removeImageArea}
+                          />
+                        </div>
+                      </details>
+                    ) : (
+                      <PageContent
+                        page={page}
+                        findings={findingsForPage}
+                        manualSelections={manualSelectionsForPage}
+                        documentManualSelections={manualSelectionsForCurrentDocument()}
+                        isPreviewMode={isPreviewMode}
+                        isRedactMode={isRedactMode && !isReviewInteractionLocked}
+                        onToggleImageRedaction={removeLegacyImageRedaction}
+                        onAddImageArea={addImageArea}
+                        onRemoveImageArea={removeImageArea}
+                      />
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          </ReviewImageAssetsContext.Provider>
 
           <hr className="govuk-section-break govuk-section-break--m govuk-section-break--visible" />
 
@@ -1195,11 +1349,13 @@ function ReviewDocument({
             pageRanges={pageRanges}
             selectedRangeStart={selectedRangeStart}
             totalPages={data.summary.totalPages}
-            onSelectRangeStart={setSelectedRangeStart}
+            interactionLocked={isReviewInteractionLocked}
+            onSelectRangeStart={handleSelectRangeStart}
           />
 
           {isLastBatch && (
             <EndOfDocumentActions
+              interactionLocked={isReviewInteractionLocked}
               isApplyingRedactions={isApplyingRedactions}
               error={applyRedactionsError}
               onApplyRedactions={handleApplyRedactions}

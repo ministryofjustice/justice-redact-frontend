@@ -144,7 +144,7 @@ describe("PageContent image-area integration", () => {
 
         fireEvent.click(
             screen.getByRole("button", {
-                name: "Remove redactions",
+                name: "Remove redaction",
             }),
         );
 

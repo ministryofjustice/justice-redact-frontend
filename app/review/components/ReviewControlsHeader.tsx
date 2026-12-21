@@ -6,6 +6,7 @@ import FindInDocumentMenu from "./FindInDocumentMenu";
 
 type ReviewControlsHeaderProps = {
     filename: string;
+    interactionLocked?: boolean;
     reviewMode: ReviewMode;
     onReviewModeChange: (mode: ReviewMode) => void;
     onQuickHelp: () => void;
@@ -16,6 +17,7 @@ type ReviewControlsHeaderProps = {
 
 export default function ReviewControlsHeader({
     filename,
+    interactionLocked = false,
     reviewMode,
     onReviewModeChange,
     onFindAndRedact,
@@ -26,7 +28,11 @@ export default function ReviewControlsHeader({
         <header className="sticky-container" aria-label="Review controls">
             <FilenameBar filename={filename} />
 
-            <div className="actions-bar" aria-label="Review actions">
+            <div
+                className="actions-bar"
+                aria-label="Review actions"
+                inert={interactionLocked ? true : undefined}
+            >
                 <div className="actions-bar__left">
                     <FindInDocumentMenu
                         onFindAndRedact={onFindAndRedact}

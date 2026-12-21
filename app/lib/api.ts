@@ -3,6 +3,7 @@ export class ApiError extends Error {
         message: string,
         public readonly status: number | null,
         public readonly retryable: boolean,
+        public readonly code: string | null = null,
     ) {
         super(message);
         this.name = "ApiError";
@@ -22,21 +23,62 @@ function isRetryableStatus(status: number): boolean {
     return [408, 429, 502, 503, 504].includes(status);
 }
 
-function getErrorDetail(body: unknown): string | null {
+type ApiErrorDetail = {
+    message: string | null;
+    code: string | null;
+};
+
+function getErrorDetail(body: unknown): ApiErrorDetail {
+    const fallback: ApiErrorDetail = {
+        message: null,
+        code: null,
+    };
+
     if (
-        typeof body === "object" &&
-        body !== null &&
-        "detail" in body &&
-        typeof body.detail === "string"
+        typeof body !== "object" ||
+        body === null ||
+        !("detail" in body)
     ) {
-        return body.detail;
+        return fallback;
     }
 
-    return null;
+    const detail = body.detail;
+
+    // Preserve the existing string-detail API contract.
+    if (typeof detail === "string") {
+        return {
+            message: detail,
+            code: null,
+        };
+    }
+
+    if (
+        typeof detail !== "object" ||
+        detail === null
+    ) {
+        return fallback;
+    }
+
+    return {
+        message:
+            "message" in detail &&
+            typeof detail.message === "string"
+                ? detail.message
+                : null,
+
+        code:
+            "code" in detail &&
+            typeof detail.code === "string"
+                ? detail.code
+                : null,
+    };
 }
 
-async function readErrorBody(response: Response): Promise<unknown> {
-    const contentType = response.headers.get("content-type") ?? "";
+async function readErrorBody(
+    response: Response,
+): Promise<unknown> {
+    const contentType =
+        response.headers.get("content-type") ?? "";
 
     try {
         if (isJsonContentType(contentType)) {
@@ -53,10 +95,16 @@ export type FetchJsonInit = RequestInit & {
     redirectOnUnauthorized?: boolean;
 };
 
-export async function fetchJson<T>(
+/**
+ * Shared HTTP transport for JSON and binary Review assets.
+ *
+ * Retains the existing credentials, authentication redirects,
+ * cancellation and retryability behaviour.
+ */
+export async function fetchResponse(
     input: RequestInfo | URL,
     init?: FetchJsonInit,
-): Promise<T> {
+): Promise<Response> {
     const {
         redirectOnUnauthorized = true,
         ...requestInit
@@ -77,7 +125,10 @@ export async function fetchJson<T>(
             headers,
         });
     } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
+        if (
+            error instanceof DOMException &&
+            error.name === "AbortError"
+        ) {
             throw error;
         }
 
@@ -98,16 +149,31 @@ export async function fetchJson<T>(
 
     if (!response.ok) {
         const body = await readErrorBody(response);
+        const detail = getErrorDetail(body);
 
         throw new ApiError(
-            getErrorDetail(body) ??
-            `The request failed with status ${response.status}.`,
+            detail.message ??
+                `The request failed with status ${response.status}.`,
             response.status,
             isRetryableStatus(response.status),
+            detail.code,
         );
     }
 
-    const contentType = response.headers.get("content-type") ?? "";
+    return response;
+}
+
+export async function fetchJson<T>(
+    input: RequestInfo | URL,
+    init?: FetchJsonInit,
+): Promise<T> {
+    const response = await fetchResponse(
+        input,
+        init,
+    );
+
+    const contentType =
+        response.headers.get("content-type") ?? "";
 
     if (!isJsonContentType(contentType)) {
         throw new ApiError(

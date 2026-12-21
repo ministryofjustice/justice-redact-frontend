@@ -5,6 +5,12 @@ import { useRouter } from "next/navigation";
 
 import { fetchJson } from "../../../app/lib/api";
 import {
+    getProcessingErrorVariant,
+    isReviewContentIntegrityError,
+    type ProcessingErrorVariant,
+} from "../../../app/lib/documentFailures";
+import {
+    clearCachedReviewData,
     loadReviewData,
     loadReviewSearchPages,
 } from "../../../app/review/reviewDataCache";
@@ -17,6 +23,7 @@ type DocumentStatusResponse = {
     filename: string;
     status: string;
     processingProgress: number;
+    processingFailureCode?: string | null;
 };
 
 type WorkflowNavigationResponse = {
@@ -27,7 +34,7 @@ type WorkflowNavigationResponse = {
 
 type DocumentProcessingResult = {
     processingProgress: number;
-    error: string | null;
+    errorVariant: ProcessingErrorVariant | null;
     returnError: string | null;
     isReturning: boolean;
     handleBackToSubjectDetails: () => Promise<void>;
@@ -46,8 +53,10 @@ export function useDocumentProcessing(
         setProcessingProgress,
     ] = useState(0);
 
-    const [error, setError] =
-        useState<string | null>(null);
+    const [failure, setFailure] = useState<{
+        documentId: string;
+        variant: ProcessingErrorVariant;
+    } | null>(null);
 
     const [returnError, setReturnError] =
         useState<string | null>(null);
@@ -180,13 +189,19 @@ export function useDocumentProcessing(
                         ),
                 );
 
-                setError(null);
+                setFailure(null);
 
                 if (
                     data.status ===
                     "ready_for_review"
                 ) {
                     setProcessingProgress(100);
+
+                    // A newly published processing result must
+                    // not reuse another attempt's cached assets.
+                    clearCachedReviewData(
+                        currentDocumentId,
+                    );
 
                     const [
                         reviewDataResult,
@@ -201,30 +216,52 @@ export function useDocumentProcessing(
                     ]);
 
                     if (
-                        reviewDataResult.status ===
-                        "rejected"
-                    ) {
-                        console.warn(
-                            "Review data prefetch failed",
-                            reviewDataResult.reason,
-                        );
-                    }
-
-                    if (
-                        reviewSearchResult.status ===
-                        "rejected"
-                    ) {
-                        console.warn(
-                            "Review search data prefetch failed",
-                            reviewSearchResult.reason,
-                        );
-                    }
-
-                    if (
                         !isActive ||
                         isReturningRef.current
                     ) {
                         return;
+                    }
+
+                    const prefetchResults = [
+                        reviewDataResult,
+                        reviewSearchResult,
+                    ];
+
+                    const hasIntegrityFailure =
+                        prefetchResults.some(
+                            (result) =>
+                                result.status === "rejected" &&
+                                isReviewContentIntegrityError(
+                                    result.reason,
+                                ),
+                        );
+
+                    if (hasIntegrityFailure) {
+                        setFailure({
+                            documentId: currentDocumentId,
+                            variant: "review-content-incomplete",
+                        });
+
+                        return;
+                    }
+
+                    // Temporary prefetch failures must not
+                    // prevent Review from using its existing
+                    // loading and connection recovery flow.
+                    if (
+                        reviewDataResult.status === "rejected"
+                    ) {
+                        console.warn(
+                            "Review data prefetch failed",
+                        );
+                    }
+
+                    if (
+                        reviewSearchResult.status === "rejected"
+                    ) {
+                        console.warn(
+                            "Review search data prefetch failed",
+                        );
                     }
 
                     router.replace(
@@ -237,9 +274,13 @@ export function useDocumentProcessing(
                 }
 
                 if (data.status === "failed") {
-                    setError(
-                        "The document could not be processed.",
-                    );
+                    setFailure({
+                        documentId: currentDocumentId,
+                        variant: getProcessingErrorVariant(
+                            data.processingFailureCode,
+                        ),
+                    });
+
                     return;
                 }
 
@@ -261,12 +302,14 @@ export function useDocumentProcessing(
 
                 console.error(
                     "Document status polling failed",
-                    err,
                 );
 
-                setError(
-                    "Unable to check the document status.",
-                );
+                setFailure({
+                    documentId: currentDocumentId,
+                    variant: isReviewContentIntegrityError(err)
+                        ? "review-content-incomplete"
+                        : 500,
+                });
             }
         }
 
@@ -290,7 +333,10 @@ export function useDocumentProcessing(
 
     return {
         processingProgress,
-        error,
+        errorVariant:
+            failure && failure.documentId === documentId
+                ? failure.variant
+                : null,
         returnError,
         isReturning,
         handleBackToSubjectDetails,
