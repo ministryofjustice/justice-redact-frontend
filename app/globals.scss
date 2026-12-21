@@ -1660,7 +1660,9 @@ main {
   min-width: 0;
   box-sizing: border-box;
 
-  margin-top: govuk.govuk-spacing(3);
+  /* The image stage already provides the 20px
+     drawing padding below the image. */
+  margin-top: 0;
   gap: govuk.govuk-spacing(3);
 }
 
@@ -1677,7 +1679,12 @@ main {
   margin-bottom: govuk.govuk-spacing(2);
 }
 
-/* Reserve the wrapped Select inset height across modes. */
+/* The Select mode message occupies space only when shown.
+   Hidden messages must not reserve their wrapped height. */
+.govuk-inset-text.jr-image-select-inset[aria-hidden="true"] {
+  display: none;
+}
+
 .govuk-inset-text.jr-image-select-inset {
   display: flex;
   align-items: center;
@@ -1704,7 +1711,7 @@ main {
 }
 
 /* Preview.
-   Preserve the entire layout, including expanded guidance. */
+   Preserve the compact Redact layout, including expanded guidance. */
 .jr-review-image-panel--preview {
   border-color: transparent;
 }
@@ -1730,9 +1737,16 @@ main {
   box-sizing: border-box;
 }
 
-/* Allow the image panel to establish its own minimum width.
-   Expanded guidance must not resize the table column. */
-.jr-review-table-images {
+/* Keep the dedicated image column fitted to its image panels.
+   The panel dimensions establish the actual required width.
+
+   A minimal preferred column width allows the remaining table
+   space to be distributed between the text columns.
+
+   Preserve automatic table layout and shared column alignment
+   across rows containing images of different sizes. */
+.jr-review-table-wrapper td.jr-review-table-images {
+  width: 1px;
   vertical-align: top;
 }
 

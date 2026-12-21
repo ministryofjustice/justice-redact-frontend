@@ -1069,6 +1069,197 @@ test("verifies images in table rows and collapsed original content", async ({
         "image-2",
     ]);
 
+
+    // Measure actual browser layout, including the table cell
+    // padding and the visible position of the guidance.
+    async function measureImageTableLayout() {
+        return tablePreview.evaluate(element => {
+            const panel = element.closest<HTMLElement>(
+                ".jr-review-image-panel",
+            );
+
+            const cell = element.closest<HTMLTableCellElement>(
+                "td.jr-review-table-images",
+            );
+
+            const table = element.closest("table");
+
+            const frame = panel?.querySelector<HTMLElement>(
+                ".jr-review-image-frame",
+            );
+
+            const guidance = panel?.querySelector<HTMLElement>(
+                ".jr-image-area-guidance-slot",
+            );
+
+            const inset = panel?.querySelector<HTMLElement>(
+                ".jr-image-select-inset",
+            );
+
+            const textCell = cell?.nextElementSibling;
+
+            if (
+                !panel ||
+                !cell ||
+                !table ||
+                !frame ||
+                !guidance ||
+                !inset ||
+                !textCell
+            ) {
+                throw new Error(
+                    "Expected complete image table layout",
+                );
+            }
+
+            const panelBox = panel.getBoundingClientRect();
+            const cellBox = cell.getBoundingClientRect();
+            const frameBox = frame.getBoundingClientRect();
+            const guidanceBox = guidance.getBoundingClientRect();
+
+            const cellStyle = getComputedStyle(cell);
+
+            const horizontalSpacing =
+                parseFloat(cellStyle.paddingLeft) +
+                parseFloat(cellStyle.paddingRight) +
+                parseFloat(cellStyle.borderLeftWidth) +
+                parseFloat(cellStyle.borderRightWidth);
+
+            return {
+                tableWidth: table.getBoundingClientRect().width,
+                imageColumnWidth: cellBox.width,
+                textColumnWidth:
+                    textCell.getBoundingClientRect().width,
+                panelWidth: panelBox.width,
+                imageWidth: frameBox.width,
+                imageHeight: frameBox.height,
+                unusedColumnWidth:
+                    cellBox.width -
+                    panelBox.width -
+                    horizontalSpacing,
+                guidanceGap:
+                    guidanceBox.top - frameBox.bottom,
+                insetHeight:
+                    inset.getBoundingClientRect().height,
+                insetDisplay:
+                    getComputedStyle(inset).display,
+            };
+        });
+    }
+
+    const initial = await measureImageTableLayout();
+
+    // An invisible Select message must occupy no layout space.
+    expect(initial.insetDisplay).toBe("none");
+    expect(initial.insetHeight).toBe(0);
+
+    // Preserve the complete drawing padding.
+    expect(
+        Math.abs(initial.guidanceGap - 20),
+    ).toBeLessThan(1);
+
+    // The image column should only require the image panel
+    // and the table's own horizontal spacing.
+    expect(
+        Math.abs(initial.unusedColumnWidth),
+    ).toBeLessThan(2);
+
+    expect(initial.imageWidth).toBeGreaterThan(0);
+    expect(initial.imageHeight).toBeGreaterThan(0);
+
+    // Verify the original landscape fixture's aspect ratio.
+    expect(
+        initial.imageWidth / initial.imageHeight,
+    ).toBeCloseTo(2, 2);
+
+    // Give spare horizontal space to the text column.
+    if (initial.tableWidth >= 800) {
+        expect(initial.textColumnWidth).toBeGreaterThan(
+            initial.imageColumnWidth,
+        );
+    }
+
+    const tableGuidance = page.locator(
+        "table .jr-image-area-guidance summary",
+    );
+
+    await expect(tableGuidance).toHaveCount(1);
+
+    await tableGuidance.click();
+
+    const expanded = await measureImageTableLayout();
+
+    expect(expanded.panelWidth).toBeCloseTo(
+        initial.panelWidth,
+        1,
+    );
+
+    expect(expanded.imageColumnWidth).toBeCloseTo(
+        initial.imageColumnWidth,
+        1,
+    );
+
+    expect(expanded.textColumnWidth).toBeCloseTo(
+        initial.textColumnWidth,
+        1,
+    );
+
+    expect(expanded.imageWidth).toBeCloseTo(
+        initial.imageWidth,
+        1,
+    );
+
+    expect(expanded.imageHeight).toBeCloseTo(
+        initial.imageHeight,
+        1,
+    );
+
+    await tableGuidance.click();
+
+    // Exercise narrower table containers independently
+    // of the surrounding Review page controls.
+    const wrapper = page.locator(
+        ".jr-review-table-wrapper",
+    ).filter({
+        has: page.locator("img.jr-review-image"),
+    });
+
+    await expect(wrapper).toHaveCount(1);
+
+    const originalWidth = await wrapper.evaluate(
+        element => (element as HTMLElement).style.width,
+    );
+
+    try {
+        for (const width of [600, 340]) {
+            await wrapper.evaluate((element, pixels) => {
+                (element as HTMLElement).style.width =
+                    `${pixels}px`;
+            }, width);
+
+            const narrow = await measureImageTableLayout();
+
+            expect(
+                Math.abs(narrow.unusedColumnWidth),
+            ).toBeLessThan(2);
+
+            expect(
+                Math.abs(narrow.guidanceGap - 20),
+            ).toBeLessThan(1);
+
+            expect(narrow.insetHeight).toBe(0);
+
+            expect(
+                narrow.imageWidth / narrow.imageHeight,
+            ).toBeCloseTo(2, 2);
+        }
+    } finally {
+        await wrapper.evaluate((element, width) => {
+            (element as HTMLElement).style.width = width;
+        }, originalWidth);
+    }
+
+    // Layout interactions must not create decisions.
     expect(state.saves).toEqual([]);
 });
 
