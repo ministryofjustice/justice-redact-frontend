@@ -1,3 +1,4 @@
+import { validReviewArea } from "./imageAreaGeometry";
 import type {
     ImageAreaCounters,
     ManualDecision,
@@ -48,14 +49,7 @@ export function addNumberedImageArea(
         pageNumber < 1 ||
         !imageId.trim() ||
         !areaId.trim() ||
-        ![rect.x0, rect.y0, rect.x1, rect.y1].every(
-            value =>
-                Number.isFinite(value) &&
-                value >= 0 &&
-                value <= 1,
-        ) ||
-        rect.x1 <= rect.x0 ||
-        rect.y1 <= rect.y0
+        !validReviewArea(rect)
     ) {
         return state;
     }

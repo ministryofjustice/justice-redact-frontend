@@ -495,13 +495,19 @@ test("blocks Review interactions until verified images render", async ({
         throw new Error("Image frame unavailable");
     }
 
-    // Draw from padding to padding across the entire image.
-    await page.mouse.move(box.x - 10, box.y - 10);
+    // Use integer pointer positions even when the frame
+    // has fractional CSS-pixel coordinates.
+    const left = Math.round(box.x - 10);
+    const top = Math.round(box.y - 10);
+    const right = Math.round(box.x + box.width + 10);
+    const bottom = Math.round(box.y + box.height + 10);
+
+    await page.mouse.move(left, top);
     await page.mouse.down();
 
     await page.mouse.move(
-        box.x + box.width + 10,
-        box.y + box.height + 10,
+        right,
+        bottom,
         { steps: 5 },
     );
 
@@ -514,10 +520,12 @@ test("blocks Review interactions until verified images render", async ({
         areaId: expect.any(String),
         areaNumber: 1,
         rect: {
-            x0: 0,
-            y0: 0,
-            x1: 1,
-            y1: 1,
+            x0: expect.closeTo((left - box.x) / box.width, 8),
+            y0: expect.closeTo((top - box.y) / box.height, 8),
+            x1: expect.closeTo((right - box.x) / box.width, 8),
+            y1: expect.closeTo((bottom - box.y) / box.height, 8),
+            drawnWidth: box.width,
+            drawnHeight: box.height,
         },
         action: "redact",
     });
@@ -538,6 +546,24 @@ test("blocks Review interactions until verified images render", async ({
 
     await expect(area).toBeVisible();
     await expect(remove).toHaveCount(0);
+
+    // The visible redaction must retain its original padding.
+    const placed = await area.boundingBox();
+
+    if (!placed) {
+        throw new Error("Placed redaction unavailable");
+    }
+
+    expect(Math.abs(placed.x - left)).toBeLessThan(0.1);
+    expect(Math.abs(placed.y - top)).toBeLessThan(0.1);
+
+    expect(
+        Math.abs(placed.width - (right - left)),
+    ).toBeLessThan(0.1);
+
+    expect(
+        Math.abs(placed.height - (bottom - top)),
+    ).toBeLessThan(0.1);
 
     // Keyboard activation opens and focuses the action.
     await area.focus();

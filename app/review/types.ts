@@ -147,6 +147,8 @@ export type ManualImageDecision = {
 };
 
 export type ImageAreaRect = {
+    drawnWidth?: number;
+    drawnHeight?: number;
     x0: number;
     y0: number;
     x1: number;

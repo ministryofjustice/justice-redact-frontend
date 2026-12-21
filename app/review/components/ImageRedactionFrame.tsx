@@ -27,6 +27,11 @@ import type {
 
 import {
     clamp01,
+    drawingPoint,
+    drawingRect,
+    resizedArea,
+    overlapsImage,
+    IMAGE_PADDING_PX,
     imageDisplayWidths,
     imageAreaTargetSize,
     MIN_IMAGE_AREA_WIDTH_PX,
@@ -110,7 +115,44 @@ function imageDimensions(image: ReviewImage) {
     };
 }
 
+function drawingPosition(
+    value: number,
+    originalSize?: number,
+): string {
+    if (!originalSize || (value >= 0 && value <= 1)) {
+        return `${value * 100}%`;
+    }
+
+    return value < 0
+        ? `${value * originalSize}px`
+        : `calc(100% + ${(value - 1) * originalSize}px)`;
+}
+
 function rectangleStyle(rect: ImageAreaRect): CSSProperties {
+    if (rect.drawnWidth && rect.drawnHeight) {
+        function length(
+            start: number,
+            end: number,
+            size: number,
+        ): string {
+            const fraction = clamp01(end) - clamp01(start);
+
+            const padding = (
+                Math.max(0, -start) +
+                Math.max(0, end - 1)
+            ) * size;
+
+            return `calc(${fraction * 100}% + ${padding}px)`;
+        }
+
+        return {
+            left: drawingPosition(rect.x0, rect.drawnWidth),
+            top: drawingPosition(rect.y0, rect.drawnHeight),
+            width: length(rect.x0, rect.x1, rect.drawnWidth),
+            height: length(rect.y0, rect.y1, rect.drawnHeight),
+        };
+    }
+
     return {
         left: `${rect.x0 * 100}%`,
         top: `${rect.y0 * 100}%`,
@@ -137,8 +179,8 @@ function Crosshair({
             className="jr-image-area-crosshair"
             data-drawing={isDrawing}
             style={{
-                left: `${point.x * 100}%`,
-                top: `${point.y * 100}%`,
+                left: drawingPosition(point.x, point.drawnWidth),
+                top: drawingPosition(point.y, point.drawnHeight),
             }}
             width="30"
             height="30"
@@ -229,7 +271,9 @@ function UndersizedDraft({
 
     const isLine = width === 0 || height === 0;
 
-    const clipPadding = 8;
+    const clipPadding = rect.drawnWidth
+        ? IMAGE_PADDING_PX + 8
+        : 8;
 
     const outsideClipPath = [
         // Include the complete exterior stroke, even
@@ -734,7 +778,15 @@ export default function ImageRedactionFrame({
                     return previous;
                 }
 
-                const { rect } = previous;
+                if (bounds.width <= 0 || bounds.height <= 0) {
+                    return previous;
+                }
+
+                const rect = resizedArea(
+                    previous.rect,
+                    bounds.width,
+                    bounds.height,
+                );
 
                 const tooSmall = normalizedImageArea(
                     { x: rect.x0, y: rect.y0 },
@@ -756,6 +808,7 @@ export default function ImageRedactionFrame({
 
                 return {
                     ...previous,
+                    rect,
                     tooSmall,
                     surfaceWidth: bounds.width,
                     surfaceHeight: bounds.height,
@@ -870,14 +923,21 @@ export default function ImageRedactionFrame({
             return null;
         }
 
-        return {
-            x: clamp01(
-                (event.clientX - bounds.left) / bounds.width,
-            ),
-            y: clamp01(
-                (event.clientY - bounds.top) / bounds.height,
-            ),
-        };
+        if (
+            !Number.isFinite(event.clientX) ||
+            !Number.isFinite(event.clientY)
+        ) {
+            return null;
+        }
+
+        return drawingPoint(
+            {
+                x: (event.clientX - bounds.left) / bounds.width,
+                y: (event.clientY - bounds.top) / bounds.height,
+            },
+            bounds.width,
+            bounds.height,
+        );
     }
 
     function updateDraft(start: ImagePoint, end: ImagePoint) {
@@ -891,12 +951,12 @@ export default function ImageRedactionFrame({
             return;
         }
 
-        const rect: ImageAreaRect = {
-            x0: clamp01(Math.min(start.x, end.x)),
-            y0: clamp01(Math.min(start.y, end.y)),
-            x1: clamp01(Math.max(start.x, end.x)),
-            y1: clamp01(Math.max(start.y, end.y)),
-        };
+        const rect = drawingRect(
+            start,
+            end,
+            bounds.width,
+            bounds.height,
+        );
 
         if (rect.x0 === rect.x1 && rect.y0 === rect.y1) {
             setDraft(null);
@@ -940,6 +1000,24 @@ export default function ImageRedactionFrame({
         );
 
         if (!rect) {
+            const drawn = drawingRect(
+                start,
+                end,
+                bounds.width,
+                bounds.height,
+            );
+
+            if (
+                drawn.x1 > drawn.x0 &&
+                drawn.y1 > drawn.y0 &&
+                !overlapsImage(drawn)
+            ) {
+                announce(
+                    "Choose an area that overlaps the image.",
+                );
+                return false;
+            }
+
             announce(
                 `Choose an area at least ${MIN_IMAGE_AREA_WIDTH_PX} pixels wide and ${MIN_IMAGE_AREA_HEIGHT_PX} pixels high.`,
             );
@@ -1255,10 +1333,22 @@ export default function ImageRedactionFrame({
 
         const step = event.shiftKey ? 10 : 40;
 
-        const next = {
-            x: clamp01(cursor.x + direction.x * step / bounds.width),
-            y: clamp01(cursor.y + direction.y * step / bounds.height),
-        };
+        const { width, height } = bounds;
+
+        const current = drawingPoint(
+            cursor,
+            width,
+            height,
+        );
+
+        const next = drawingPoint(
+            {
+                x: current.x + direction.x * step / width,
+                y: current.y + direction.y * step / height,
+            },
+            width,
+            height,
+        );
 
         setCursor(next);
         setKeyboardActive(true);
@@ -1267,13 +1357,25 @@ export default function ImageRedactionFrame({
             updateDraft(anchor, next);
         }
 
-        if (next.x === cursor.x && next.y === cursor.y) {
+        if (next.x === current.x && next.y === current.y) {
             announce(
                 `Cursor cannot move further ${direction.direction}.`,
             );
         } else if (
-            (direction.x !== 0 && (next.x === 0 || next.x === 1)) ||
-            (direction.y !== 0 && (next.y === 0 || next.y === 1))
+            (
+                direction.x !== 0 &&
+                (
+                    next.x === -IMAGE_PADDING_PX / width ||
+                    next.x === 1 + IMAGE_PADDING_PX / width
+                )
+            ) ||
+            (
+                direction.y !== 0 &&
+                (
+                    next.y === -IMAGE_PADDING_PX / height ||
+                    next.y === 1 + IMAGE_PADDING_PX / height
+                )
+            )
         ) {
             announce(`Cursor moved to ${direction.edge} edge.`);
         } else {

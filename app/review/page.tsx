@@ -1,5 +1,7 @@
 "use client";
 
+import { validReviewArea } from "./imageAreaGeometry";
+
 import { useRedactionRemoveMenuPosition } from "@/features/documents/review/useRedactionRemoveMenuPosition";
 import {
   Suspense,
@@ -765,16 +767,7 @@ function ReviewDocument({
       return;
     }
 
-    if (
-      !Object.values(rect).every(
-        value =>
-          Number.isFinite(value) &&
-          value >= 0 &&
-          value <= 1
-      ) ||
-      rect.x1 <= rect.x0 ||
-      rect.y1 <= rect.y0
-    ) {
+    if (!validReviewArea(rect)) {
       return;
     }
 

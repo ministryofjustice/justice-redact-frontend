@@ -2657,7 +2657,7 @@ describe("Design-aligned image-area editor", () => {
         [-10, 210, 410, -10],
         [410, -10, -10, 210],
     ])(
-        "clamps a full-image drag from (%i,%i) to (%i,%i)",
+        "preserves the padding of a full-image drag from (%i,%i) to (%i,%i)",
         (x, y, endX, endY) => {
             const onAdd = vi.fn();
 
@@ -2690,13 +2690,20 @@ describe("Design-aligned image-area editor", () => {
                 [
                     1,
                     image.imageId,
-                    { x0: 0, y0: 0, x1: 1, y1: 1 },
+                    {
+                        x0: -10 / 400,
+                        y0: -10 / 200,
+                        x1: 410 / 400,
+                        y1: 210 / 200,
+                        drawnWidth: 400,
+                        drawnHeight: 200,
+                    },
                 ],
             ]);
         },
     );
 
-    it("validates only the part of a two-click area inside an offset image", () => {
+    it("rejects padding-only attempts without consuming an area number", () => {
         const onAdd = vi.fn();
 
         const { container } = render(
@@ -2710,14 +2717,15 @@ describe("Design-aligned image-area editor", () => {
             value: () => new DOMRect(80, 60, 400, 200),
         });
 
-        // Same edge, 7x8px and 8x7px after clipping.
-        for (const [x, y] of [
-            [79, 180],
-            [87, 68],
-            [88, 67],
+        for (const [x, y, x2, y2] of [
+            [65, 45, 79, 180],
+            [65, 45, 80, 180],
+            [65, 45, 130, 60],
+            [480, 80, 495, 200],
+            [120, 260, 160, 279],
         ]) {
-            pointerClick(frame, 65, 45);
             pointerClick(frame, x, y);
+            pointerClick(frame, x2, y2);
 
             expect(onAdd).not.toHaveBeenCalled();
         }
@@ -2730,7 +2738,14 @@ describe("Design-aligned image-area editor", () => {
             [
                 1,
                 image.imageId,
-                { x0: 0, y0: 0, x1: 0.02, y1: 0.04 },
+                {
+                    x0: -15 / 400,
+                    y0: -15 / 200,
+                    x1: 0.02,
+                    y1: 0.04,
+                    drawnWidth: 400,
+                    drawnHeight: 200,
+                },
             ],
         ]);
 
@@ -2822,7 +2837,7 @@ describe("Design-aligned image-area editor", () => {
     );
 
 
-    it("rejects a keyboard area clipped to five pixels at the edge", () => {
+    it("allows a keyboard redaction to extend into the right padding", () => {
         const onAdd = vi.fn();
 
         const { container } = render(
@@ -2843,26 +2858,22 @@ describe("Design-aligned image-area editor", () => {
         }
 
         // The first corner is x=405.
-        // The next movement stops at the image edge x=410.
+        // The next movement reaches the padded edge at x=430.
         fireEvent.keyDown(surface, { key: "Enter" });
         fireEvent.keyDown(surface, { key: "ArrowRight" });
         fireEvent.keyDown(surface, { key: "ArrowDown" });
         fireEvent.keyDown(surface, { key: "Enter" });
 
-        expect(onAdd).not.toHaveBeenCalled();
-
-        expect(screen.getByRole("status").textContent).toBe(
-            "Choose an area at least 8 pixels wide and 8 pixels high.",
-        );
-
-        fireEvent.keyDown(surface, { key: "ArrowLeft" });
-        fireEvent.keyDown(surface, { key: "Enter" });
-
         expect(onAdd).toHaveBeenCalledTimes(1);
 
-        expect(screen.getByRole("status").textContent).toBe(
-            "Redaction area 1 created.",
-        );
+        const rect = onAdd.mock.calls[0][2];
+
+        expect(rect.x0).toBeCloseTo(405 / 410);
+        expect(rect.x1).toBeCloseTo(430 / 410);
+        expect(rect.drawnWidth).toBe(410);
+        expect(rect.drawnHeight).toBe(200);
+
+        expect(areaButton(1)).toBeTruthy();
     });
 
     it("keeps an 8px decision separate from its clickable target", () => {

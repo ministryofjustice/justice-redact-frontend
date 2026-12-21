@@ -1,3 +1,4 @@
+import { IMAGE_PADDING_PX } from "./imageAreaGeometry";
 import type { ImageAreaRect } from "./types";
 
 const DASH_LENGTH_PX = 12;
@@ -78,10 +79,12 @@ export function buildUndersizedDraftGeometry(
         ].every(Number.isFinite) ||
         surfaceWidth <= 0 ||
         surfaceHeight <= 0 ||
-        rect.x0 < 0 ||
-        rect.y0 < 0 ||
-        rect.x1 > 1 ||
-        rect.y1 > 1 ||
+        Math.max(
+            -rect.x0 * surfaceWidth,
+            -rect.y0 * surfaceHeight,
+            (rect.x1 - 1) * surfaceWidth,
+            (rect.y1 - 1) * surfaceHeight,
+        ) > IMAGE_PADDING_PX + 1e-7 ||
         rect.x1 < rect.x0 ||
         rect.y1 < rect.y0
     ) {

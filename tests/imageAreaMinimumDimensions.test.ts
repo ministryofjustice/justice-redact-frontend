@@ -51,64 +51,88 @@ describe("Minimum image redaction dimensions", () => {
         expect(createArea(width, height)).toBeNull();
     });
 
-    it("clips both corners before measuring the area", () => {
-        const outside = {
-            x: -20 / 400,
-            y: -20 / 200,
-        };
-
-        const end = {
-            x: 420 / 400,
-            y: 220 / 200,
-        };
+    it("preserves up to 20px of padding in either direction", () => {
+        const start = { x: -0.2, y: -0.2 };
+        const end = { x: 1.2, y: 1.2 };
 
         const full = {
-            x0: 0,
-            y0: 0,
-            x1: 1,
-            y1: 1,
+            x0: -0.05,
+            y0: -0.1,
+            x1: 1.05,
+            y1: 1.1,
+            drawnWidth: 400,
+            drawnHeight: 200,
         };
 
         expect(
-            normalizedImageArea(outside, end, 400, 200),
+            normalizedImageArea(start, end, 400, 200),
         ).toEqual(full);
 
         expect(
-            normalizedImageArea(end, outside, 400, 200),
+            normalizedImageArea(end, start, 400, 200),
         ).toEqual(full);
-
-        expect(
-            normalizedImageArea(
-                outside,
-                { x: 7 / 400, y: 1 },
-                400,
-                200,
-            ),
-        ).toBeNull();
-
-        expect(
-            normalizedImageArea(
-                outside,
-                { x: -0.01, y: 1 },
-                400,
-                200,
-            ),
-        ).toBeNull();
-
-        expect(
-            normalizedImageArea(
-                outside,
-                { x: 0.02, y: 0.04 },
-                400,
-                200,
-            ),
-        ).toEqual({
-            x0: 0,
-            y0: 0,
-            x1: 0.02,
-            y1: 0.04,
-        });
     });
+
+    it("accepts an 8px box with positive image coverage", () => {
+        const start = { x: -7 / 400, y: 0 };
+        const end = { x: 1 / 400, y: 8 / 200 };
+
+        expect(
+            normalizedImageArea(start, end, 400, 200),
+        ).toEqual({
+            x0: start.x,
+            y0: 0,
+            x1: end.x,
+            y1: end.y,
+            drawnWidth: 400,
+            drawnHeight: 200,
+        });
+
+        expect(
+            normalizedImageArea(
+                { x: -6 / 400, y: 0 },
+                end,
+                400,
+                200,
+            ),
+        ).toBeNull();
+
+        expect(
+            normalizedImageArea(
+                start,
+                { ...end, y: 7 / 200 },
+                400,
+                200,
+            ),
+        ).toBeNull();
+    });
+
+    it.each([
+        [-20, 10, -1, 100],
+        [-20, 10, 0, 100],
+        [400, 10, 420, 100],
+        [401, 10, 420, 100],
+        [10, -20, 100, -1],
+        [10, -20, 100, 0],
+        [10, 200, 100, 220],
+        [10, 201, 100, 220],
+        [-20, -20, 0, 0],
+        [400, 200, 420, 220],
+    ])(
+        "rejects padding-only rectangle (%i,%i) to (%i,%i)",
+        (x0, y0, x1, y1) => {
+            const start = { x: x0 / 400, y: y0 / 200 };
+            const end = { x: x1 / 400, y: y1 / 200 };
+
+            expect(
+                normalizedImageArea(start, end, 400, 200),
+            ).toBeNull();
+
+            expect(
+                normalizedImageArea(end, start, 400, 200),
+            ).toBeNull();
+        },
+    );
 
     it.each([
         [8, 8, 24, 24],
